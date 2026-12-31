@@ -24,7 +24,7 @@ After you write a note, the Suggest notes button looks for the same problems in 
 
 - Press `[` or `]` to move between conversations.
 - Highlight text in a chat before writing a note to attach it as a quote.
-- Check "Reviewed" when you finish a conversation, even if you found nothing wrong.
+- Adding a note marks the conversation Reviewed. To finish without a note, click **Pass** or press `P` to move on. Use **Reopen** to review it again.
 
 ## Aside: Interactive voice agent
 

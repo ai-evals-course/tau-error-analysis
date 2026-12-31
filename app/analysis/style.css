@@ -1,7 +1,6 @@
 .analysis main { width: min(1320px, calc(100% - 2 * var(--gutter))); padding-block-start: 12px; }
 
 .review-navigation,
-.notes-heading,
 .note-editor-actions,
 .note-actions { display: flex; align-items: center; gap: 8px; }
 
@@ -26,10 +25,11 @@
   stroke-linejoin: round;
 }
 #trace-name { margin-inline: 6px auto; font-variant-numeric: tabular-nums; }
+#review-action { min-inline-size: 78px; }
 body:is(.codes, .settings-page, .queue-page) { display: block; }
 :is(#notes-status, #codes-status, .prompt-status)[data-error] { color: var(--error); }
 
-#review-progress, #review-status, #notes-status, .reviewed-label {
+#review-progress, #review-status, #notes-status {
   color: var(--muted);
   font-size: .88rem;
 }
@@ -145,9 +145,7 @@ mark[data-notes="draft"] { cursor: text; }
   border-radius: var(--panel-radius);
 }
 
-.notes-heading { justify-content: space-between; margin-block-end: 10px; }
-.reviewed-label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.reviewed-label input { margin: 0; accent-color: var(--accent); }
+#notes-title { margin-block-end: 10px; }
 #note-form fieldset { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
 .analysis textarea {
   display: block;

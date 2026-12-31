@@ -38,6 +38,8 @@ const conversation = createConversation(conversationView, {
 });
 const notes = createNotes({
   playhead: () => review.seekable ? review.playheadMs : undefined,
+  onPass: () => traceList.move(1),
+  onReviewError: showToast,
   onJump(note) {
     if (note.highlight) conversation.jump(note.id);
     else if (note.atMs != null) review.seek(note.atMs);

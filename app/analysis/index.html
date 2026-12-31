@@ -57,6 +57,7 @@
       </button>
       <h2 id="trace-name"></h2>
       <p id="review-progress" aria-live="polite"></p>
+      <button id="review-action" type="button" disabled>Pass (P)</button>
       <button id="notes-jump" class="header-link" type="button">Notes</button>
     </nav>
     <p id="review-status" role="status">Loading…</p>
@@ -89,10 +90,7 @@
         </section>
       </div>
       <aside class="notes-panel" aria-labelledby="notes-title">
-        <div class="notes-heading">
-          <h2 id="notes-title" tabindex="-1">Notes</h2>
-          <label class="reviewed-label"><input id="reviewed" type="checkbox"> Reviewed</label>
-        </div>
+        <h2 id="notes-title" tabindex="-1">Notes</h2>
         <form id="note-form">
           <fieldset>
             <div id="draft-quote" hidden>

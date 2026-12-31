@@ -1,4 +1,4 @@
-import { element, get } from '../shared/preferences.mjs';
+import { element, get, isTyping } from '../shared/preferences.mjs';
 import { shownQuote } from '../shared/text.mjs';
 import { formatTime } from '../shared/trace.mjs';
 
@@ -12,7 +12,7 @@ export async function requestAnnotations(path, { body, ...options } = {}) {
 
 export const changeQueue = (dataset, body) => requestAnnotations('/queue/' + dataset, { method: 'POST', body });
 
-export function createNotes({ playhead, onJump, onChange, onSaved, onProposal }) {
+export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, onPass, onReviewError }) {
   const form = get('note-form');
   const input = get('note-input');
   const attachTime = get('attach-time');
@@ -23,7 +23,7 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal })
   const list = get('note-list');
   const proposedSection = get('proposed-section');
   const proposedList = get('proposed-list');
-  const reviewed = get('reviewed');
+  const reviewAction = get('review-action');
   const drafts = new Map();
   let trace;
   let record;
@@ -48,8 +48,12 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal })
 
   function update() {
     const busy = saving || !record;
-    if (!saving) reviewed.checked = Boolean(record?.reviewed);
-    reviewed.disabled = busy;
+    const reviewed = Boolean(record?.reviewed);
+    reviewAction.disabled = busy;
+    reviewAction.textContent = reviewed ? 'Reopen' : 'Pass (P)';
+    reviewAction.title = reviewed ? 'Mark this conversation unreviewed' : 'Mark as Reviewed and continue';
+    if (reviewed) reviewAction.removeAttribute('aria-keyshortcuts');
+    else reviewAction.setAttribute('aria-keyshortcuts', 'P');
     form.querySelector('fieldset').disabled = busy;
     submit.disabled = !input.value.trim();
     submit.textContent = draft.id || draft.resolvedProposalId ? 'Save note' : 'Add note';
@@ -187,7 +191,7 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal })
   }
 
   async function save(changes, clearDraft = false) {
-    if (!record || saving) return;
+    if (!record || saving) return false;
     saving = true;
     update();
     showStatus('Saving…');
@@ -196,7 +200,7 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal })
         method: 'PUT',
         body: {
           ...record, ...changes,
-          // Only saving the edited suggestion resolves it. Ticking Reviewed while editing keeps it.
+          // Only saving the edited suggestion resolves it. Passing while editing keeps it.
           ...(clearDraft && draft.resolvedProposalId && { resolvedProposalId: draft.resolvedProposalId }),
         },
       });
@@ -206,12 +210,14 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal })
         drafts.delete(trace.id);
       }
       showStatus('');
+      return true;
     } catch (error) {
       if (error.current) {
         record = error.current;
         if (!record.notes.some(note => note.id === draft.id)) draft.id = undefined;
       }
       showStatus(error.message, true);
+      return false;
     } finally {
       saving = false;
       render();
@@ -220,7 +226,20 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal })
     }
   }
 
-  reviewed.addEventListener('change', () => void save({ reviewed: reviewed.checked }));
+  reviewAction.addEventListener('click', async () => {
+    if (!record || saving) return;
+    const reviewed = !record.reviewed;
+    const saved = await save({ reviewed });
+    if (!saved) onReviewError(status.textContent);
+    else if (reviewed) onPass();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key.toLowerCase() !== 'p' || event.defaultPrevented || event.repeat || event.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)
+      || !record || record.reviewed || saving) return;
+    event.preventDefault();
+    reviewAction.click();
+  });
   input.addEventListener('input', () => { submit.disabled = !input.value.trim(); });
   input.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -260,7 +279,10 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal })
     // An edited suggestion is still a suggestion, so it doesn't count as a new note of the student's own.
     const suggested = draft.resolvedProposalId || record.notes.find(item => item.id === draft.id)?.source === 'suggested';
     const note = { id: draft.id ?? crypto.randomUUID(), text: input.value.trim(), atMs: draft.atMs, highlight: draft.highlight, ...(suggested && { source: 'suggested' }) };
-    void save({ notes: draft.id ? record.notes.map(item => item.id === draft.id ? note : item) : [...record.notes, note] }, true);
+    void save({
+      reviewed: record.reviewed || (!draft.id && !suggested),
+      notes: draft.id ? record.notes.map(item => item.id === draft.id ? note : item) : [...record.notes, note],
+    }, true);
   });
   window.addEventListener('beforeunload', event => {
     keepDraft();

@@ -135,10 +135,9 @@ await test('Voice calls, notes and the sidebar', async () => {
   await wait('#note-list li');
   assert.equal(await text('#note-list .note-text'), 'Line one\nline two');
   assert.equal(await page(() => document.querySelector('#note-input').value), '');
+  assert.equal(await text('#review-action'), 'Reopen');
   await addNote('A note about the whole call');
   assert.equal(await text('#note-list li:nth-child(2) .note-scope'), 'Whole call');
-  assert.equal(await text('#trace-items [aria-current] .trace-mark'), '2 notes');
-  await click('#reviewed');
   await until(() => document.querySelector('#review-progress').textContent === '1 of 1 reviewed');
   assert.equal(await text('#trace-items [aria-current] .trace-mark'), '✓ Reviewed · 2 notes');
   await shot('voice-dark');
@@ -163,10 +162,17 @@ await test('Voice calls, notes and the sidebar', async () => {
   assert.equal(await shown('#trace-filters'), false);
   await press(']');
   await session(calls.plain);
+  await press('p');
+  await session(calls.incomplete);
+  await press('[');
+  await session(calls.plain);
+  assert.equal(await text('#review-action'), 'Reopen');
+  assert.equal(await count('#note-list li'), 0);
   await press('[');
   await session(calls.delegated);
   await browser('fill', '#note-input', 'Typing [ and ] stays in the note');
   await press('[');
+  await press('p');
   assert.equal(new URL(await url()).searchParams.get('session'), calls.delegated);
   await click('#next');
   await session(calls.plain);
@@ -592,12 +598,11 @@ await test('Suggest notes: sidebar button, in-situ and bulk review', async () =>
   await click('#back');
   await session(tau.retail);
 
-  // Saving a note starts nothing. Suggest notes works once per new note and skips Reviewed traces.
+  // Adding a note marks the source trace Reviewed. Suggest notes searches other traces when clicked.
   await addNote('Offered free shipping against policy.');
   await until(() => document.querySelector('#suggest-notes')?.getAttribute('aria-disabled') === 'false');
   assert.equal(await page(() => document.querySelector('#suggest-notes').title), 'Find problems based on your annotations so far');
   assert.equal(await shown('#queue-filter-row'), false, 'The filter waits for suggestions');
-  await click('#reviewed');
   await until(() => document.querySelector('#review-progress').textContent === '1 of 2 reviewed');
   await page(() => {
     const items = document.querySelector('#trace-items');
@@ -683,6 +688,8 @@ await test('Suggest notes: sidebar button, in-situ and bulk review', async () =>
   assert.equal(await suggestOff(), 'true');
 
   await addNote('Now reject the key.');
+  await click('#review-action');
+  await until(() => document.querySelector('#review-action:enabled')?.textContent === 'Pass (P)');
   await until(() => document.querySelector('#suggest-notes').getAttribute('aria-disabled') === 'false');
   await click('#suggest-notes');
   await until(() => /^OpenAI rejected your key/.test(document.querySelector('#toast:popover-open')?.textContent));
