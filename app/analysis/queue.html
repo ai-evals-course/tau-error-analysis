@@ -15,12 +15,18 @@
     <h1 class="visually-hidden">Suggested notes</h1>
     <div class="queue-toolbar">
       <select id="queue-dataset" aria-label="Dataset"></select>
+      <select id="queue-group" aria-label="Filter by suggestion group" hidden></select>
       <span id="queue-count" role="status"></span>
-      <button id="queue-undo" class="header-link" type="button" hidden>Undo</button>
-      <button id="queue-clear" class="header-link" type="button" hidden>Clear all</button>
+      <div class="queue-toolbar-actions">
+        <button id="queue-group-ai" type="button" disabled>Categorize with AI</button>
+        <button id="queue-stop-group" type="button" hidden>Stop</button>
+        <button id="queue-accept-group" type="button" hidden>Accept group</button>
+        <button id="queue-undo" class="header-link" type="button" hidden>Undo</button>
+        <button id="queue-clear" class="header-link" type="button" hidden>Clear all</button>
+      </div>
     </div>
-    <p id="queue-status" role="alert"></p>
-    <ul id="queue-list" aria-label="Suggested notes"></ul>
+    <p id="queue-status" role="status"></p>
+    <ul id="queue-list" aria-label="Suggested notes" aria-keyshortcuts="ArrowUp ArrowDown"></ul>
     <p id="queue-empty" hidden>No suggested notes.</p>
   </main>
 </body>

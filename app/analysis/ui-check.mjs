@@ -1,6 +1,6 @@
 // node app/analysis/ui-check.mjs [SCREENSHOT_FOLDER] [--case NAME]
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -14,7 +14,7 @@ let browser;
 let lab;
 let failed = false;
 
-const { page, until, wait, click, press, text, texts, count, shown, viewport, shot, url } =
+const { page, until, wait, click, press, text, texts, value, count, shown, viewport, shot, url } =
   createBrowserHelpers((...args) => browser(...args), { screenshots: directory });
 const open = path => browser('open', lab.origin + path);
 const session = id => until(id => new URLSearchParams(location.search).get('session') === id
@@ -633,8 +633,51 @@ await test('Suggest notes: sidebar button, in-situ and bulk review', async () =>
   await click('#queue-undo');
   await wait('#queue-list li');
 
-  // In place on the trace: Accept turns the suggestion into a note tagged Suggested.
-  await click('#queue-list a');
+  // Keep more than one suggestion pending so both review views can advance after accepting.
+  const queueFile = join(lab.directory, 'annotations', 'queue-retail-text.json');
+  const queue = JSON.parse(await readFile(queueFile, 'utf8'));
+  const next = { id: '0000000000000001', traceId: tau.refund, text: 'Second suggestion. {Order lookup}', atMs: null };
+  const last = { id: '0000000000000002', traceId: tau.retail, text: 'Third suggestion.', atMs: null };
+  await writeFile(queueFile, JSON.stringify({ ...queue, items: [...queue.items, next, last] }));
+  await browser('reload');
+  const lastRow = `#queue-list [data-id="${last.id}"]`;
+  await wait(lastRow);
+  await press('ArrowDown');
+  await until(id => document.querySelector('#queue-list li[aria-current="true"]')?.dataset.id === id, next.id);
+  await press('d');
+  await until(id => !document.querySelector(`#queue-list li[data-id="${id}"]`), next.id);
+  await click('#queue-undo');
+  await wait(`#queue-list li[data-id="${next.id}"]`);
+  await click('#queue-group-ai');
+  await wait('#queue-group:not([hidden])');
+  assert.equal(await text('#queue-group-ai'), 'Categorize with AI');
+  const lookup = await page(() => [...document.querySelector('#queue-group').options]
+    .find(option => option.text === 'Order lookup (1)').value);
+  await browser('select', '#queue-group', lookup);
+  assert.equal(await text('#queue-accept-group'), 'Accept group (1)');
+  assert.equal(await count('#queue-list li'), 1);
+  await browser('select', '#queue-group', 'all');
+  const lastAccept = lastRow + ' [data-action="accept"]';
+  const lastEdit = lastRow + ' [data-action="edit"]';
+  const lastInput = lastRow + ' textarea';
+  await click(lastEdit);
+  assert.equal(await value(lastInput), last.text);
+  await browser('fill', lastInput, 'Cancel this edit.');
+  await click(lastRow + ' [data-action="cancel"]');
+  assert.equal(await text(lastRow + ' p'), last.text);
+  await click(lastEdit);
+  const edited = 'More specific third suggestion.';
+  await browser('fill', lastInput, edited);
+  assert.equal(await text(lastAccept + ' kbd'), 'A');
+  await page(selector => document.querySelector(selector).focus(), lastAccept);
+  await press('a');
+  await until(() => document.activeElement.matches('#queue-list li:first-child [data-action="accept"]') &&
+    document.querySelectorAll('#queue-list li').length === 2);
+  const source = await page(async (id, text) => (await (await fetch('/api/annotations/' + id)).json()).notes
+    .find(note => note.text === text)?.source, tau.retail, edited);
+  assert.equal(source, 'suggested');
+
+  await click('#queue-list li:first-child a');
   await session(tau.refund);
   await wait('#proposed-list li');
   assert.equal(await text('#proposed-list .note-text'), 'Offered extra perk without checking policy.');
@@ -643,11 +686,14 @@ await test('Suggest notes: sidebar button, in-situ and bulk review', async () =>
   assert.equal(await count('mark[data-proposed]'), 1, 'Proposed highlight has dashed purple styling');
   await shot('proposed-in-situ-dark');
   await click('[name="suggestedCount"]');
-  await click('#proposed-list [data-accept-proposal]');
-  await until(() => document.querySelectorAll('#note-list li').length === 1);
+  await press('a');
+  await until(id => document.querySelector('#proposed-list li[data-active]')?.dataset.id === id, next.id);
+  assert.equal(new URL(await url()).searchParams.get('note'), next.id);
+  assert.equal(await count('#note-list li'), 1);
   assert.equal(await text('#note-list .note-text'), 'Offered extra perk without checking policy. Suggested');
   assert.equal(await count('mark[data-proposed]'), 0);
   assert.equal(await count('mark'), 1);
+  await click('#proposed-list [data-dismiss-proposal]');
   await until(() => !document.querySelector('#queue-filter-row').checkVisibility());
   const suggestOff = () => page(() => document.querySelector('#suggest-notes').getAttribute('aria-disabled'));
   assert.equal(await suggestOff(), 'true', 'An accepted suggestion is not a new note');

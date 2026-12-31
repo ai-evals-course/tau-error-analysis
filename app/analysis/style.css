@@ -241,6 +241,13 @@ mark[data-notes="draft"] { cursor: text; }
   vertical-align: .05em;
 }
 :is([data-accept-proposal], [data-action="accept"]) { color: var(--success); font-weight: 600; }
+.review-key {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font: 600 .72rem var(--mono);
+}
 #notes-jump { display: none; }
 .review-navigation .header-link { font-size: .88rem; font-weight: 500; min-height: 30px; }
 
@@ -253,11 +260,11 @@ mark[data-notes="draft"] { cursor: text; }
   .analysis #transcript-scroll { max-block-size: clamp(14rem, 42dvh, 25rem); }
 }
 
-.codes-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-block-end: 10px; }
-.codes-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
+.codes-toolbar, .queue-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-block-end: 10px; }
+.codes-actions, .queue-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
 .codes button { font-size: .86rem; min-height: 34px; padding: 4px 10px; }
-#code-new:not(:disabled) { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
-#code-new:hover:not(:disabled) { background: var(--accent-hover); }
+:is(#code-new, #queue-group-ai):not(:disabled) { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+:is(#code-new, #queue-group-ai):hover:not(:disabled) { background: var(--accent-hover); }
 :is(#edit-prompt, #download-notes) { padding: 4px 6px; font-size: .86rem; text-decoration: none; }
 :is(#edit-prompt, #download-notes):hover { text-decoration: underline; }
 #codes-progress, #codes-status, #coded-status { color: var(--muted); font-size: .88rem; }
@@ -358,7 +365,7 @@ a.note-link:hover .note-text { text-decoration: underline; }
   #coded-notes li { gap: 6px; }
   #treemap { height: 300px; }
   #code-list { max-block-size: none; }
-  .codes-actions { margin-inline-start: 0; }
+  .codes-actions, .queue-toolbar-actions { margin-inline-start: 0; }
 }
 
 /* Filters. The chart of turns opens over the checkboxes while you use its slider. */
@@ -450,12 +457,20 @@ a.note-link:hover .note-text { text-decoration: underline; }
 :is(.setting-row, .prompt-form) small { color: var(--muted); font-size: .86rem; line-height: 1.45; }
 
 .queue-page main { width: min(880px, calc(100% - 2 * var(--gutter))); padding-block-start: 20px; }
-.queue-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
-#queue-count { margin-inline-end: auto; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
-#queue-status { margin: 6px 0; color: var(--error); font-size: .88rem; }
+#queue-group { max-inline-size: min(100%, 13rem); }
+#queue-count, #queue-status { color: var(--muted); font-size: .88rem; }
+#queue-count { font-variant-numeric: tabular-nums; }
+#queue-status { margin: 0 0 8px; }
+#queue-status[data-error] { color: var(--error); }
 #queue-status:empty { display: none; }
-#queue-list { margin: 8px 0 0; padding: 0; list-style: none; }
-#queue-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 2px; padding-block: 11px; border-block-start: 1px solid var(--line); }
+#queue-list { margin: 0; padding: 0; list-style: none; }
+#queue-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px 10px; padding: 11px 8px; border-block-start: 1px solid var(--line); }
+#queue-list li[aria-current="true"] { background: var(--soft); box-shadow: inset 3px 0 var(--focus); }
+.queue-editor { grid-column: 1 / -1; }
+.queue-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+.queue-editor .queue-actions { margin-block-start: 6px; }
+.queue-item-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.queue-item-group { padding: 0 6px; border-radius: 4px; background: var(--surface); color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
 #queue-empty { margin-top: 10px; color: var(--muted); font-size: .92rem; }
 #queue-list a { display: block; width: fit-content; font-size: .82rem; font-weight: 600; }
 #queue-list p { margin: 4px 0 0; overflow-wrap: anywhere; }

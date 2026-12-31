@@ -12,7 +12,40 @@ export async function requestAnnotations(path, { body, ...options } = {}) {
 
 export const changeQueue = (dataset, body) => requestAnnotations('/queue/' + dataset, { method: 'POST', body });
 
-export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, onPass, onReviewError }) {
+export function nextSuggestion(items, acceptedId, remaining) {
+  const pending = new Set(remaining.map(item => item.id));
+  const after = items.findIndex(item => item.id === acceptedId) + 1;
+  return items.slice(after).find(item => pending.has(item.id)) ?? remaining[0];
+}
+
+export function withReviewKey(button, shortcut) {
+  const key = element('kbd', 'review-key', shortcut);
+  key.setAttribute('aria-hidden', 'true');
+  button.append(key);
+  button.setAttribute('aria-keyshortcuts', shortcut);
+  return button;
+}
+
+export function bindReviewKey(key, buttonFor) {
+  document.addEventListener('keydown', event => {
+    if (event.key.toLowerCase() !== key || event.defaultPrevented || event.repeat || event.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)) return;
+    const button = buttonFor(event.target);
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    button.click();
+  });
+}
+
+export function submitNoteOnEnter(input) {
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (input.value.trim()) input.form.requestSubmit();
+  });
+}
+
+export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, onNextProposal, onPass, onReviewError }) {
   const form = get('note-form');
   const input = get('note-input');
   const attachTime = get('attach-time');
@@ -121,7 +154,7 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, o
     }),
   ];
   const proposalButtons = item => [
-    button('Accept', 'acceptProposal', () => void handleProposal('accept', item)),
+    withReviewKey(button('Accept', 'acceptProposal', () => void handleProposal('accept', item)), 'A'),
     button('Edit', 'editProposal', () => edit({ ...item, id: undefined, resolvedProposalId: item.id })),
     button('Dismiss', 'dismissProposal', () => void handleProposal('dismiss', item)),
   ];
@@ -168,9 +201,10 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, o
     if (!record || saving) return;
     saving = true;
     update();
+    let next;
     try {
       const updated = await onProposal(action, item);
-      if (updated) record = updated;
+      if (updated) ({ record, next } = updated);
       showStatus(action === 'dismiss' ? 'Dismissed. ' : '');
       if (action === 'dismiss') status.append(button('Undo', 'undoDismiss', () => void handleProposal('restore', item)));
     } catch (error) {
@@ -181,6 +215,7 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, o
       if (action === 'dismiss') status.querySelector('[data-undo-dismiss]')?.focus({ preventScroll: true });
       else if (action === 'restore') proposedList.querySelector(`[data-id="${item.id}"] [data-dismiss-proposal]`)?.focus({ preventScroll: true });
     }
+    if (next) onNextProposal(next);
   }
 
   function render() {
@@ -233,19 +268,15 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, o
     if (!saved) onReviewError(status.textContent);
     else if (reviewed) onPass();
   });
-  document.addEventListener('keydown', event => {
-    if (event.key.toLowerCase() !== 'p' || event.defaultPrevented || event.repeat || event.isComposing
-      || event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)
-      || !record || record.reviewed || saving) return;
-    event.preventDefault();
-    reviewAction.click();
+  bindReviewKey('p', () => (record && !record.reviewed ? reviewAction : undefined));
+  bindReviewKey('a', target => {
+    const accept = '[data-accept-proposal]';
+    return target.closest?.('#proposed-list li:not([hidden])')?.querySelector(accept)
+      ?? proposedList.querySelector('li[data-active]:not([hidden]) ' + accept)
+      ?? proposedList.querySelector('li:not([hidden]) ' + accept);
   });
   input.addEventListener('input', () => { submit.disabled = !input.value.trim(); });
-  input.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    if (input.value.trim()) form.requestSubmit();
-  });
+  submitNoteOnEnter(input);
   // Highlighting moves the cursor here, so Copy has to copy the highlighted words.
   input.addEventListener('copy', event => {
     if (!draft.highlight || input.selectionStart !== input.selectionEnd) return;
@@ -326,7 +357,10 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, o
     },
     jumpTo(id) {
       const note = record?.notes.find(note => note.id === id) ?? proposals.find(item => item.id === id);
-      if (note) jump(note);
+      if (note) {
+        jump(note);
+        rows().find(row => row.dataset.id === id)?.querySelector('[data-accept-proposal]')?.focus();
+      }
       return note;
     },
     reveal(id) {

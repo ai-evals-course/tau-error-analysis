@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { readJsonLines } from '../shared/json-lines.mjs';
 import { proposeForTrace } from './propose.mjs';
 import { startFixtureLab, tau } from '../test/lab.mjs';
 
@@ -106,11 +107,24 @@ test('Suggest notes runs only from the button, skips reviewed traces and leaves 
   assert.equal((await act({ action: 'dismiss', ids: [target.id] })).items.length, 0);
   assert.deepEqual((await act({ action: 'restore', ids: [target.id] })).items.map(item => item.id), [target.id]);
 
-  // An accepted suggestion becomes a note marked as suggested.
-  assert.equal((await act({ action: 'accept', ids: [target.id] })).items.length, 0);
+  // A group belongs to the queue. Accepting it saves the note without a category.
+  const analysisPath = '/api/annotations/codes/retail-text';
+  const beforeGrouping = await get(analysisPath);
+  const grouping = await send('POST', '/api/annotations/queue/retail-text', { action: 'group-ai', ultrafast: false });
+  assert.equal(grouping.status, 200);
+  const events = await Array.fromAsync(readJsonLines(grouping.body));
+  assert.equal(events.at(-1).type, 'result');
+  const grouped = events.at(-1).data;
+  const [{ id: group, name }] = grouped.groups;
+  assert.equal(name, 'Missing confirmation');
+  assert.equal(grouped.items[0].group, group);
+  assert.deepEqual(await get(analysisPath), beforeGrouping);
+  assert.equal((await act({ action: 'accept', ids: [target.id], group, edits: { [target.id]: '  ' } })).status, 400);
+  assert.equal((await act({ action: 'accept', ids: [target.id], group })).items.length, 0);
   const refund = await get('/api/annotations/' + tau.refund);
   assert.deepEqual(refund.notes.map(({ text, source, highlight }) => ({ text, source, quote: highlight?.quote })),
     [{ text: target.text, source: 'suggested', quote: 'offer free shipping' }]);
+  assert.equal((await get(analysisPath)).notes.find(note => note.id === refund.notes[0].id).code, null);
   assert((await (await fetch(lab.origin + '/api/annotations/export')).text()).includes('"source":"suggested"'));
   assert.equal((await get('/api/annotations/queue/retail-text')).newNotes, 0, 'An accepted suggestion is not a new note');
 

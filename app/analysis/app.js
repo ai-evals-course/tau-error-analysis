@@ -6,7 +6,7 @@ import { datasets } from '../shared/trace.mjs';
 import { createConversation } from './conversation.js';
 import { showDetails } from './details.js';
 import { createFilters } from './filters.mjs';
-import { changeQueue, createNotes, requestAnnotations } from './notes.js';
+import { changeQueue, createNotes, nextSuggestion, requestAnnotations } from './notes.js';
 
 const navigation = document.querySelector('.review-navigation');
 const layout = document.querySelector('.review-layout');
@@ -21,6 +21,7 @@ let selected;
 let loaded = false;
 let loadRequest;
 let syncTimer;
+let queueItems = [];
 // The dataset whose search started here, until the search ends.
 let searching;
 let toastTimer;
@@ -51,11 +52,16 @@ const notes = createNotes({
     syncQueue();
   },
   async onProposal(action, { id, traceId }) {
-    await updateQueue(traceList.dataset, { action, ids: [id] });
+    const before = queueItems;
+    const { items } = await updateQueue(traceList.dataset, { action, ids: [id] });
     if (action !== 'accept') return;
     const record = await requestAnnotations('/' + traceId);
     traceList.update(traceId, { noteCount: record.notes.length });
-    return record;
+    return { record, next: nextSuggestion(before, id, items) };
+  },
+  onNextProposal({ traceId, id }) {
+    if (traceId === selected) history.replaceState(null, '', permalink(traceId, id));
+    void showTrace(traceId, { note: id });
   },
 });
 const filters = createFilters(() => {
@@ -147,6 +153,7 @@ function restore() {
 // Show the dataset's suggestions and the state of Suggest notes, which works once for each new note.
 function applyQueue(dataset, { items, run, hasKey, notes: noteTotal, newNotes }) {
   if (dataset !== traceList.dataset) return;
+  queueItems = items;
   const byTrace = Map.groupBy(items, item => item.traceId);
   let changed = false;
   for (const trace of traces) {
