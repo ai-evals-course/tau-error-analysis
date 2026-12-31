@@ -48,7 +48,7 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal })
 
   function update() {
     const busy = saving || !record;
-    reviewed.checked = Boolean(record?.reviewed);
+    if (!saving) reviewed.checked = Boolean(record?.reviewed);
     reviewed.disabled = busy;
     form.querySelector('fieldset').disabled = busy;
     submit.disabled = !input.value.trim();
