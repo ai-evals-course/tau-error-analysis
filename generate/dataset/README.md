@@ -10,7 +10,7 @@ tags:
 
 # tau error analysis
 
-This dataset holds conversations between an AI customer and an AI customer service agent for practicing error analysis. The tasks come from [tau2-bench](https://github.com/sierra-research/tau2-bench) at commit `9daa383b`. The [tau-error-analysis app](https://github.com/hamelsmu/tau-error-analysis) downloads and reads this dataset.
+This dataset holds conversations between an AI customer and an AI customer service agent for practicing error analysis. The tasks come from [tau2-bench](https://github.com/sierra-research/tau2-bench) at commit `9daa383b`. The [tau-error-analysis app](https://github.com/ai-evals-course/tau-error-analysis) downloads and reads this dataset.
 
 The voices are AI-generated. The customers and their orders are made up.
 

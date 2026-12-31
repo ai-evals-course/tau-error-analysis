@@ -10,7 +10,7 @@ The conversations come from [tau2-bench](https://github.com/sierra-research/tau2
 2. Clone this repo and save your OpenAI API key in `.local/.env.local`.
 
    ```bash
-   git clone https://github.com/hamelsmu/tau-error-analysis && cd tau-error-analysis
+   git clone https://github.com/ai-evals-course/tau-error-analysis && cd tau-error-analysis
    mkdir -p .local && echo 'OPENAI_API_KEY=your_key' > .local/.env.local
    ```
 
