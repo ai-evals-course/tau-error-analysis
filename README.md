@@ -18,7 +18,7 @@ The conversations come from [tau2-bench](https://github.com/sierra-research/tau2
 
 An API key is only needed for the AI features and live calls in the playground.
 
-After you write a note, the Suggest notes button looks for the same problems in conversations you haven't marked Reviewed. You can also edit the prompts for suggesting and categorizing notes in Settings.
+After you write a note, the Suggest notes button looks for the same problems in conversations you haven't marked Reviewed. You can edit the prompts for this in settings.
 
 ## Tips
 
