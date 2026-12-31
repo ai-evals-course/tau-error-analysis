@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Error analysis</title>
+  <script src="/shared/theme-init.js"></script>
+  <link rel="stylesheet" href="/shared/style.css">
+  <link rel="stylesheet" href="/analysis/style.css">
+  <script type="module" src="/analysis/settings.js"></script>
+</head>
+<body class="analysis settings-page">
+  <!-- navbar -->
+  <main>
+    <h1 class="visually-hidden">Settings</h1>
+    <nav id="settings-screens" aria-label="Settings"><a href="#prompts">Prompts</a><a href="#options">Options</a></nav>
+    <section id="prompts-screen" class="panel" aria-label="Prompts">
+      <form id="suggest-prompt" class="prompt-form">
+        <label for="suggest-prompt-text">
+          <strong>Suggest notes</strong>
+          <small>The AI follows this when it looks for problems like your notes. The app adds the format for quotes and times. After you save a change, Suggest notes checks every conversation you haven't marked Reviewed again.</small>
+        </label>
+        <textarea id="suggest-prompt-text" rows="16" maxlength="8000"></textarea>
+        <div class="form-actions">
+          <button type="submit" disabled>Save</button>
+          <button class="header-link" type="button" hidden>Reset to default</button>
+          <span class="prompt-status" role="status"></span>
+        </div>
+      </form>
+      <form id="categorize-prompt" class="prompt-form">
+        <label for="categorize-prompt-text">
+          <strong>Categorize notes</strong>
+          <small>The AI follows this when it puts your notes into categories and merges them. It gets your notes' text and the category names. Each dataset has its own. The app adds a line when you rename, merge or delete a category.</small>
+        </label>
+        <select id="categorize-dataset" aria-label="Dataset"></select>
+        <textarea id="categorize-prompt-text" rows="8" maxlength="8000"></textarea>
+        <div class="form-actions">
+          <button type="submit" disabled>Save</button>
+          <button class="header-link" type="button" hidden>Reset to default</button>
+          <span class="prompt-status" role="status"></span>
+        </div>
+      </form>
+    </section>
+    <section id="options-screen" class="panel" aria-label="Options" hidden>
+      <label class="setting-row">
+        <input name="playground" type="checkbox">
+        <span>
+          <strong>Playground</strong>
+          <small>Show the Playground link and Playground recordings in the dataset menu.</small>
+        </span>
+      </label>
+      <label class="setting-row">
+        <input name="airline" type="checkbox">
+        <span>
+          <strong>Airline dataset</strong>
+          <small>Show Airline text conversations in the dataset menu.</small>
+        </span>
+      </label>
+      <label class="setting-row">
+        <input name="benchmarkFailed" type="checkbox">
+        <span>
+          <strong>Benchmark failed filter</strong>
+          <small>Show the Benchmark failed filter in the sidebar.</small>
+        </span>
+      </label>
+      <label class="setting-row">
+        <input name="ultrafast" type="checkbox">
+        <span>
+          <strong>Ultrafast AI</strong>
+          <small>Suggest and categorize notes sooner. Costs more than standard speed.</small>
+        </span>
+      </label>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<section id="trace-timeline" tabindex="-1" aria-label="Current conversation">
+  <section class="track-column" aria-label="Audio streams">
+    <div id="duplex">
+      <div class="duplex-transport">
+        <button type="button" data-play aria-label="Play" title="Play" aria-keyshortcuts="Space" disabled></button>
+        <span data-clock>0:00.0 / 0:00.0</span>
+      </div>
+      <p data-message role="status"></p>
+      <input class="duplex-scrub" data-scrub type="range" min="0" max="0" value="0" step="0.001" aria-label="Position in call" disabled>
+      <div class="duplex-ruler" data-time-ruler aria-hidden="true" hidden>
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="duplex-tracks">
+        <div class="duplex-lane" data-lane="Microphone">
+          <div class="duplex-label">
+            <strong>You</strong>
+            <button type="button" data-mute aria-label="Mute microphone" aria-pressed="false" title="Mute or unmute your audio" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5 6 9H3v6h3l5 4z"/>
+                <path class="sound-on" d="M15.5 8a5.5 5.5 0 0 1 0 8M18.5 5a9.5 9.5 0 0 1 0 14"/>
+                <path class="sound-off" d="m15.5 9.5 5 5m0-5-5 5"/>
+              </svg>
+            </button>
+            <span data-speaking-label hidden>Speaking</span>
+          </div>
+          <div class="duplex-plot" data-plot hidden><canvas aria-hidden="true"></canvas></div>
+          <p data-track-status>Microphone recording appears after the call.</p>
+          <audio aria-label="Your microphone recording" controls hidden></audio>
+        </div>
+        <section id="timeline-activity" aria-labelledby="timeline-activity-title" hidden>
+          <h3 id="timeline-activity-title">Events</h3>
+          <div class="activity-plot">
+            <div class="activity-scroll" role="group" aria-label="Event timing">
+              <div class="activity-spans"></div>
+            </div>
+          </div>
+        </section>
+        <div class="duplex-lane model-track" data-lane="GPT-Live">
+          <div class="duplex-label">
+            <strong>GPT-Live</strong>
+            <button type="button" data-mute aria-label="Mute GPT-Live" aria-pressed="false" title="Mute or unmute GPT-Live" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5 6 9H3v6h3l5 4z"/>
+                <path class="sound-on" d="M15.5 8a5.5 5.5 0 0 1 0 8M18.5 5a9.5 9.5 0 0 1 0 14"/>
+                <path class="sound-off" d="m15.5 9.5 5 5m0-5-5 5"/>
+              </svg>
+            </button>
+            <span data-speaking-label hidden>Speaking</span>
+          </div>
+          <div class="duplex-plot" data-plot hidden><canvas aria-hidden="true"></canvas></div>
+          <p data-track-status>GPT-Live recording appears after the call.</p>
+          <audio aria-label="GPT-Live recording" controls hidden></audio>
+        </div>
+        <span data-playhead aria-hidden="true" hidden></span>
+      </div>
+    </div>
+    <!-- live-audio -->
+  </section>
+  <section class="transcript-column" aria-labelledby="transcript-title">
+    <div class="transcript-heading">
+      <h2 id="transcript-title" class="conversation-heading">Transcript</h2>
+      <p id="catalog-readout" hidden>
+        <span id="catalog-readout-label" class="status-light">Catalog trigger</span>
+        <span aria-hidden="true">·</span>
+        <span id="catalog-readout-score">Listening</span>
+        <span id="catalog-readout-note" class="visually-hidden"></span>
+        <span id="catalog-announcement" class="visually-hidden" role="status"></span>
+      </p>
+      <button id="follow-playback" type="button" hidden>Follow playback</button>
+    </div>
+    <div id="transcript-scroll" role="region" aria-labelledby="transcript-title" tabindex="0">
+      <details id="turn-setup" class="turn-setup" hidden>
+        <summary>Agent setup <span id="turn-setup-voice"></span></summary>
+        <details id="turn-setup-prompt" name="turn-setup-view" open hidden>
+          <summary>System prompt</summary>
+          <p id="turn-setup-prompt-text"></p>
+        </details>
+        <div id="turn-setup-context"></div>
+        <details id="turn-setup-json" name="turn-setup-view">
+          <summary>Session payload</summary>
+          <pre id="turn-setup-payload" tabindex="0"></pre>
+        </details>
+      </details>
+      <p id="transcript-empty">Turns appear here as you talk.</p>
+      <ol id="conversation-transcript" aria-label="Conversation transcript"></ol>
+    </div>
+  </section>
+</section>

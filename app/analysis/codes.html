@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Analysis · Error analysis</title>
+  <script src="/shared/theme-init.js"></script>
+  <link rel="stylesheet" href="/shared/style.css">
+  <link rel="stylesheet" href="/analysis/style.css">
+  <script type="module" src="/analysis/codes.js"></script>
+</head>
+<body class="analysis codes">
+  <!-- navbar -->
+  <main>
+    <h1 class="visually-hidden">Analysis</h1>
+    <div class="codes-toolbar">
+      <select id="codes-dataset" aria-label="Dataset"></select>
+      <p id="codes-progress"></p>
+      <div class="codes-actions">
+        <button id="code-new" type="button" title="Leaves every categorized note alone"></button>
+        <button id="infer-again" type="button" title="Keeps the notes you placed and the categories you made"></button>
+        <button id="undo-run" type="button" title="Goes back to the categories from before the last run" hidden>Undo last run</button>
+        <button id="stop-run" type="button" hidden>Stop</button>
+        <a id="edit-prompt" href="/analysis/settings#categorize-prompt" title="The instructions the AI follows for this dataset, in Settings">Edit prompt</a>
+        <a id="download-notes" href="/api/annotations/export" title="Notes and categories from every dataset, as JSON lines" download>Download notes</a>
+      </div>
+    </div>
+    <p id="codes-status" role="status">Loading…</p>
+    <div id="codes-layout" hidden>
+      <div class="codes-overview">
+        <div>
+          <p id="treemap-caption" hidden>Conversations per category</p>
+          <section id="treemap" aria-label="Categories by number of conversations"></section>
+        </div>
+        <section class="codes-panel" aria-label="Categories">
+          <div class="code-columns" aria-hidden="true"><span>Category</span><span>Conversations</span><span>Notes</span></div>
+          <ul id="code-list"></ul>
+          <form id="new-code">
+            <input id="new-code-name" type="text" maxlength="64" placeholder="New category" aria-label="New category" required autocomplete="off">
+            <button type="submit">Add</button>
+          </form>
+        </section>
+      </div>
+      <section aria-labelledby="coded-title">
+        <div class="coded-heading">
+          <h2 id="coded-title" tabindex="-1"></h2>
+          <p id="coded-status" role="status"></p>
+        </div>
+        <p id="coded-empty" hidden></p>
+        <ul id="coded-notes"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

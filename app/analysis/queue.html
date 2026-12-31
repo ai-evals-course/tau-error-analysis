@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Suggested notes · Error analysis</title>
+  <script src="/shared/theme-init.js"></script>
+  <link rel="stylesheet" href="/shared/style.css">
+  <link rel="stylesheet" href="/analysis/style.css">
+  <script type="module" src="/analysis/queue.js"></script>
+</head>
+<body class="analysis queue-page">
+  <!-- navbar -->
+  <main>
+    <h1 class="visually-hidden">Suggested notes</h1>
+    <div class="queue-toolbar">
+      <select id="queue-dataset" aria-label="Dataset"></select>
+      <span id="queue-count" role="status"></span>
+      <button id="queue-undo" class="header-link" type="button" hidden>Undo</button>
+      <button id="queue-clear" class="header-link" type="button" hidden>Clear all</button>
+    </div>
+    <p id="queue-status" role="alert"></p>
+    <ul id="queue-list" aria-label="Suggested notes"></ul>
+    <p id="queue-empty" hidden>No suggested notes.</p>
+  </main>
+</body>
+</html>

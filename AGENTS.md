@@ -1,0 +1,5 @@
+- This is a teaching app. Fix problems that show up in the data we have, and skip hypothetical ones.
+- Reproduce a bug before you fix it.
+- Check changes on the whole dataset.
+- Replace code and tests before adding more.
+- Never add AI Co-authored-by or Signed-off-by trailers, or mention AI assistants in commit messages.

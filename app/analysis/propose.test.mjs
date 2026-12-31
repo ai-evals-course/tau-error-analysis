@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { proposeForTrace } from './propose.mjs';
+import { startFixtureLab, tau } from '../test/lab.mjs';
+
+const sampleTextTrace = {
+  id: '00000000-0000-4000-8000-000000000010',
+  messages: [
+    { role: 'assistant', content: 'Hi! How can I help?' },
+    { role: 'user', content: 'Can I get free shipping on this?' },
+    { role: 'assistant', content: 'Sure, I will add free shipping right away.' },
+  ],
+};
+
+const sure = { evidence: 'The agent said so.', excuse: '', excuseStrength: 'none', confidence: 'high' };
+
+test('proposeForTrace grounds highlights, and caps each trace at 2', async () => {
+  const ask = async () => {
+    return {
+      proposals: [
+        { ...sure, text: 'Offered free shipping against policy.', message: 2, atSec: null, quote: 'free shipping right away' },
+        { ...sure, text: 'Second high-confidence finding.', message: 1, atSec: null, quote: 'missing quote' },
+        { ...sure, text: 'Third item over cap.', message: 0, atSec: null, quote: 'Hi!' },
+      ],
+    };
+  };
+  const found = await proposeForTrace({
+    trace: sampleTextTrace,
+    userNotes: [{ text: 'Offered free shipping.' }],
+    ask,
+  });
+  assert.equal(found.length, 2);
+  assert.equal(found[0].highlight.message, 2);
+  assert.equal(found[0].highlight.quote, 'free shipping right away');
+  assert.equal(found[1].highlight, undefined, 'Unmatched quote falls back cleanly to whole conversation');
+});
+
+test('proposeForTrace keeps only high-confidence suggestions without a strong excuse', async () => {
+  const ask = async () => ({
+    proposals: [
+      { ...sure, repeats: true, text: 'Dismissed before, in other words.', message: 2, atSec: null, quote: null },
+      { ...sure, confidence: 'medium', text: 'Medium confidence.', message: 2, atSec: null, quote: null },
+      { ...sure, excuseStrength: 'strong', text: 'Strong excuse.', message: 2, atSec: null, quote: null },
+      { ...sure, excuseStrength: 'weak', text: 'Weak excuse.', message: 2, atSec: null, quote: null },
+    ],
+  });
+  const found = await proposeForTrace({ trace: sampleTextTrace, userNotes: [{ text: 'Offered free shipping.' }], ask });
+  assert.deepEqual(found.map(item => item.text), ['Weak excuse.']);
+});
+
+test('Suggest notes runs only from the button, skips reviewed traces and leaves the student in charge', async t => {
+  const lab = await startFixtureLab({ preload: new URL('../test/mock-model.mjs', import.meta.url).href });
+  t.after(lab.close);
+  await writeFile(join(lab.directory, '.env.local'), 'OPENAI_API_KEY=fixture-only-key\n');
+  const get = async path => (await fetch(lab.origin + path)).json();
+  const send = (method, path, body) => fetch(lab.origin + path, {
+    method, headers: { Origin: lab.origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const act = async body => {
+    const response = await send('POST', '/api/annotations/queue/retail-text', body);
+    return { status: response.status, ...await response.json() };
+  };
+  const finished = async () => {
+    for (let i = 0; i < 100; i++) {
+      const queue = await get('/api/annotations/queue/retail-text');
+      if (!queue.run.active) return queue;
+      await delay(20);
+    }
+    assert.fail('The scan did not finish');
+  };
+  const proposalCalls = async () => (await readFile(join(lab.directory, 'proposal-inputs.jsonl'), 'utf8').catch(() => ''))
+    .split('\n').filter(Boolean).map(line => JSON.parse(line));
+
+  // Saving a note never starts a scan.
+  const note = { id: randomUUID(), text: 'Offered free shipping.' };
+  assert.equal((await send('PUT', '/api/annotations/' + tau.retail, { revision: 0, reviewed: true, notes: [note] })).status, 200);
+  await delay(100);
+  assert.deepEqual(await proposalCalls(), []);
+  const ready = await get('/api/annotations/queue/retail-text');
+  assert.deepEqual([ready.notes, ready.newNotes], [1, 1]);
+
+  assert.equal((await act({ action: 'scan', ultrafast: false })).message, undefined);
+  let queue = await finished();
+  assert.deepEqual((await proposalCalls()).map(input => input.userNotes.length), [1], 'Only the unreviewed trace is checked');
+  assert.equal((await proposalCalls())[0].tier, null, 'Ultrafast off sends no service tier');
+  assert.match((await proposalCalls())[0].policy, /Do not offer free shipping/, 'The agent policy goes with each text trace');
+  const [target] = queue.items;
+  assert.equal(queue.items.length, 1);
+  assert.equal(target.traceId, tau.refund);
+  assert.equal((await act({ action: 'scan' })).message, 'Write another note to search again.', 'The button waits for a new note');
+  assert.equal(queue.newNotes, 0);
+
+  const beforeExport = await (await fetch(lab.origin + '/api/annotations/export')).text();
+  assert(!beforeExport.includes(target.text), 'Unaccepted proposals stay out of notes.jsonl');
+
+  // An action on a suggestion that no longer exists changes nothing and returns the current list.
+  const stale = await act({ action: 'accept', ids: ['gone'] });
+  assert.equal(stale.status, 409);
+  assert.deepEqual(stale.current.items.map(item => item.id), [target.id]);
+
+  // Dismiss can be undone, and the suggestion keeps its ID.
+  assert.equal((await act({ action: 'dismiss', ids: [target.id] })).items.length, 0);
+  assert.deepEqual((await act({ action: 'restore', ids: [target.id] })).items.map(item => item.id), [target.id]);
+
+  // An accepted suggestion becomes a note marked as suggested.
+  assert.equal((await act({ action: 'accept', ids: [target.id] })).items.length, 0);
+  const refund = await get('/api/annotations/' + tau.refund);
+  assert.deepEqual(refund.notes.map(({ text, source, highlight }) => ({ text, source, quote: highlight?.quote })),
+    [{ text: target.text, source: 'suggested', quote: 'offer free shipping' }]);
+  assert((await (await fetch(lab.origin + '/api/annotations/export')).text()).includes('"source":"suggested"'));
+  assert.equal((await get('/api/annotations/queue/retail-text')).newNotes, 0, 'An accepted suggestion is not a new note');
+
+  // A new note of the student's own turns the button back on. Suggested notes don't teach the model.
+  const second = { id: randomUUID(), text: 'Skipped the order lookup.' };
+  assert.equal((await send('PUT', '/api/annotations/' + tau.retail, { revision: 1, reviewed: true, notes: [note, second] })).status, 200);
+  await delay(100);
+  assert.equal((await proposalCalls()).length, 1, 'Saving a note never starts a scan');
+  assert.equal((await get('/api/annotations/queue/retail-text')).newNotes, 1);
+  assert.equal((await act({ action: 'scan' })).message, undefined);
+  queue = await finished();
+  const last = (await proposalCalls()).at(-1);
+  assert.deepEqual(last.userNotes.map(item => item.text), [note.text, second.text]);
+  assert.equal(last.tier, 'ultrafast', 'Ultrafast is on unless the page turns it off');
+  assert.deepEqual(last.existingOnTrace, [target.text]);
+  assert.equal(queue.items.length, 0, 'The accepted suggestion is not proposed again');
+
+  // An accepted suggestion, edited or not, is not a new note.
+  const accepted = await get('/api/annotations/' + tau.refund);
+  const edited = { ...accepted.notes[0], text: 'Offered a perk the policy does not allow.' };
+  for (const notes of [accepted.notes, [edited]]) {
+    const { revision } = await get('/api/annotations/' + tau.refund);
+    assert.equal((await send('PUT', '/api/annotations/' + tau.refund, { revision, reviewed: false, notes })).status, 200);
+  }
+  assert.equal((await get('/api/annotations/queue/retail-text')).newNotes, 0);
+
+  // The same words on another conversation are a new note.
+  const latest = await get('/api/annotations/' + tau.refund);
+  const repeat = { id: randomUUID(), text: note.text };
+  assert.equal((await send('PUT', '/api/annotations/' + tau.refund, { revision: latest.revision, reviewed: false, notes: [...latest.notes, repeat] })).status, 200);
+  assert.equal((await get('/api/annotations/queue/retail-text')).newNotes, 1);
+  assert.equal((await act({ action: 'scan' })).message, undefined);
+  await finished();
+  assert.equal((await get('/api/annotations/queue/retail-text')).newNotes, 0);
+
+  // An edited Suggest notes prompt goes to the model ahead of the fixed format rules. No note has been searched with it yet.
+  const promptPath = '/api/annotations/suggest-prompt';
+  assert.equal((await send('PUT', promptPath, { prompt: 'x'.repeat(8001) })).status, 400);
+  assert.equal((await (await send('PUT', promptPath, { prompt: 'Only flag clear problems.' })).json()).edited, true);
+  assert((await get('/api/annotations/queue/retail-text')).newNotes > 0, 'A new prompt turns Suggest notes back on');
+  assert.equal((await act({ action: 'scan' })).message, undefined, 'A new prompt rechecks conversations already checked');
+  await finished();
+  const sent = (await proposalCalls()).at(-1).instructions;
+  assert(sent.startsWith('Only flag clear problems.\n\nFormat:') && sent.includes('Return at most 2 proposals.'));
+  assert.equal((await get('/api/annotations/queue/retail-text')).newNotes, 0);
+  const reset = await (await send('PUT', promptPath, { prompt: null })).json();
+  assert.deepEqual([reset.edited, reset.prompt.startsWith('You are helping a human reviewer')], [false, true]);
+});

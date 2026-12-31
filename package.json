@@ -1,0 +1,12 @@
+{
+  "name": "tau-error-analysis",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "start": "node app/server.mjs",
+    "analysis": "node app/server.mjs analysis",
+    "playground": "node app/server.mjs playground",
+    "test": "node --test \"**/*.test.mjs\""
+  }
+}

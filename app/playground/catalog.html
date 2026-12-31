@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search catalog · Voice lab</title>
+  <script src="/shared/theme-init.js"></script>
+  <link rel="stylesheet" href="/shared/style.css">
+  <link rel="stylesheet" href="/playground/style.css">
+</head>
+<body class="catalog-page">
+  <main>
+    <h1>Search catalog</h1>
+    <p><code>search_catalog</code> runs on the voice lab’s local server.
+      It filters the sample inventory below by category and optional maximum price,
+      then returns the matching products to Responses.</p>
+    <h2 id="inventory-title">Sample inventory</h2>
+    <table aria-labelledby="inventory-title">
+      <thead><tr><th scope="col">Item</th><th scope="col">Category</th><th scope="col">Price (USD)</th></tr></thead>
+      <tbody id="catalog-inventory"></tbody>
+    </table>
+  </main>
+  <script type="module">
+    import { demoCatalog } from '/playground/agent.mjs';
+
+    const inventory = document.getElementById('catalog-inventory');
+    const usd = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 0 });
+    for (const { name, category, price } of demoCatalog) {
+      const row = inventory.insertRow();
+      for (const value of [name, category, usd.format(price)]) row.insertCell().textContent = value;
+    }
+  </script>
+</body>
+</html>

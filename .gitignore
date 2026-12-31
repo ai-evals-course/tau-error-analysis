@@ -1,0 +1,10 @@
+__pycache__/
+.DS_Store
+.env
+.env.*
+.local/
+*.jsonl
+node_modules/
+tau2-bench
+build/
+data/
