@@ -17,8 +17,8 @@
     <section id="prompts-screen" class="panel" aria-label="Prompts">
       <form id="suggest-prompt" class="prompt-form">
         <label for="suggest-prompt-text">
-          <strong>Suggest notes</strong>
-          <small>The AI follows this when it looks for problems like your notes. The app adds the format for quotes and times. After you save a change, Suggest notes checks every conversation you haven't marked Reviewed again.</small>
+          <strong>Suggest New Errors Prompt</strong>
+          <small>This prompt is used to find new errors based on your annotations so far.</small>
         </label>
         <textarea id="suggest-prompt-text" rows="16" maxlength="8000"></textarea>
         <div class="form-actions">
@@ -29,8 +29,8 @@
       </form>
       <form id="categorize-prompt" class="prompt-form">
         <label for="categorize-prompt-text">
-          <strong>Categorize notes</strong>
-          <small>The AI follows this when it puts your notes into categories and merges them. It gets your notes' text and the category names. Each dataset has its own. The app adds a line when you rename, merge or delete a category.</small>
+          <strong>Categorize Notes Prompt</strong>
+          <small>This prompt is used to group notes into failure categories, so you can find patterns.</small>
         </label>
         <select id="categorize-dataset" aria-label="Dataset"></select>
         <textarea id="categorize-prompt-text" rows="8" maxlength="8000"></textarea>

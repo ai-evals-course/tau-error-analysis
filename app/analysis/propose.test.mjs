@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readJsonLines } from '../shared/json-lines.mjs';
-import { proposeForTrace } from './propose.mjs';
+import { defaultSuggestPrompt, proposeForTrace } from './propose.mjs';
 import { startFixtureLab, tau } from '../test/lab.mjs';
 
 const sampleTextTrace = {
@@ -86,9 +86,11 @@ test('Suggest notes runs only from the button, skips reviewed traces and leaves 
 
   assert.equal((await act({ action: 'scan', ultrafast: false })).message, undefined);
   let queue = await finished();
-  assert.deepEqual((await proposalCalls()).map(input => input.userNotes.length), [1], 'Only the unreviewed trace is checked');
-  assert.equal((await proposalCalls())[0].tier, null, 'Ultrafast off sends no service tier');
-  assert.match((await proposalCalls())[0].policy, /Do not offer free shipping/, 'The agent policy goes with each text trace');
+  const initialCalls = await proposalCalls();
+  assert.deepEqual(initialCalls.map(input => input.userNotes.length), [1], 'Only the unreviewed trace is checked');
+  assert.equal(initialCalls[0].tier, null, 'Ultrafast off sends no service tier');
+  assert.match(initialCalls[0].policy, /Do not offer free shipping/, 'The agent policy goes with each text trace');
+  assert(initialCalls[0].instructions.startsWith(defaultSuggestPrompt + '\n\n'));
   const [target] = queue.items;
   assert.equal(queue.items.length, 1);
   assert.equal(target.traceId, tau.refund);
@@ -163,8 +165,12 @@ test('Suggest notes runs only from the button, skips reviewed traces and leaves 
   // An edited Suggest notes prompt goes to the model ahead of the fixed format rules. No note has been searched with it yet.
   const promptPath = '/api/annotations/suggest-prompt';
   assert.equal((await send('PUT', promptPath, { prompt: 'x'.repeat(8001) })).status, 400);
+  const beforePromptSave = (await proposalCalls()).length;
   assert.equal((await (await send('PUT', promptPath, { prompt: 'Only flag clear problems.' })).json()).edited, true);
-  assert((await get('/api/annotations/queue/retail-text')).newNotes > 0, 'A new prompt turns Suggest notes back on');
+  const afterPromptSave = await get('/api/annotations/queue/retail-text');
+  assert(afterPromptSave.newNotes > 0, 'A new prompt turns Suggest notes back on');
+  assert.equal(afterPromptSave.run.active, false);
+  assert.equal((await proposalCalls()).length, beforePromptSave, 'Saving the prompt does not start a scan');
   assert.equal((await act({ action: 'scan' })).message, undefined, 'A new prompt rechecks conversations already checked');
   await finished();
   const sent = (await proposalCalls()).at(-1).instructions;

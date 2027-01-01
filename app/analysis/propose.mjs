@@ -36,7 +36,7 @@ const proposalSchema = objectSchema({
       message: { type: ['integer', 'null'] },
       atSec: { type: ['number', 'null'], minimum: 0, maximum: 86_400 },
       quote: { type: ['string', 'null'] },
-      // The model argues against each suggestion before it rates it. Only clear matches are kept.
+      // The model considers counterevidence before rating each suggestion.
       evidence: { type: 'string' },
       excuse: { type: 'string' },
       excuseStrength: { type: 'string', enum: ['none', 'weak', 'strong'] },
@@ -48,23 +48,11 @@ const proposalSchema = objectSchema({
 });
 
 // What the Suggest notes box in Settings holds until someone edits it.
-export const defaultSuggestPrompt = `You are helping a human reviewer who reads customer service conversations and writes notes about what went wrong. userNotes holds their notes. Decide whether this one conversation clearly contains the same problem as one of those notes.
+export const defaultSuggestPrompt = `You are helping a human reviewer annotate customer service conversations. Use userNotes as examples of the reviewer’s priorities and evidence standards. Look for clear failures that fit those priorities, including new types of failure.
 
-Many conversations contain none, and an empty list is a good answer. A wrong suggestion wastes the reviewer's time, so when in doubt, leave it out.
+Read the whole conversation. For each suggestion, name the unmet expectation, cite the evidence, and consider the strongest reasonable excuse and any later resolution. Return an empty list if the evidence is weak. Only claim a policy violation when the supplied policy supports it.
 
-The reviewer's notes decide what counts as a problem. Do not add problems of your own.
-
-For each proposal:
-- It must be the same problem as a note, and not just a similar topic.
-- evidence says what in the conversation proves it. Read the whole conversation first, because the agent may deal with it in another message.
-- excuse is the best reason the reviewer might say "that's fine" here. excuseStrength is strong if the agent had an understandable reason at that point, such as checking details after a lookup failed, or if the customer already had the information or did not need it. It is weak if the reason does not really excuse it, and none if there is no reason. Policy allowing or requiring what the agent did is a strong excuse only when the note is about breaking a rule.
-- confidence is high only if every part of the note is true of this conversation and the reviewer would agree without discussion. Otherwise it is medium or low.
-- text is the note to suggest. Keep it succinct but readable. Don't assume the reader knows this conversation, so say what went wrong in plain words, with the details needed to follow it, such as the item or the request. Reuse the wording of the matching note where it fits, and only state what the conversation shows.
-
-Rules:
-- policy is the agent's policy. Check it before saying the agent broke a rule. When policy is null, do not judge whether the agent followed policy.
-- The customer script and tool summaries are background. The agent never saw the script, so never use it as evidence.
-- In voice transcripts, a time is when a turn starts, and the agent may keep talking while a tool runs. Never use the order of a turn and a tool call close to it as evidence.`;
+Write a short note in plain language with enough context to stand alone. Use the conversation and tool results as evidence. Treat the customer script and tool summaries as background. In voice, nearby speech and tool calls may overlap.`;
 
 // These rules stay out of the box, so an edit there can't break highlights, times or filtering.
 const formatRules = `Format:
