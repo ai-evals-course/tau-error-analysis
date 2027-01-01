@@ -33,7 +33,10 @@
           <section id="treemap" aria-label="Categories by number of conversations"></section>
         </div>
         <section class="codes-panel" aria-label="Categories">
-          <div class="code-columns" aria-hidden="true"><span>Category</span><span>Conversations</span><span>Notes</span></div>
+          <div class="code-columns">
+            <span>Category</span>
+            <button id="sort-codes" type="button">Conversations <span aria-hidden="true">↓</span></button>
+          </div>
           <ul id="code-list"></ul>
           <form id="new-code">
             <input id="new-code-name" type="text" maxlength="64" placeholder="New category" aria-label="New category" required autocomplete="off">

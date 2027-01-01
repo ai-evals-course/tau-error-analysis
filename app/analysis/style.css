@@ -318,10 +318,12 @@ mark[data-notes="draft"] { cursor: text; }
 
 .codes-panel { min-width: 0; }
 #code-list { max-block-size: clamp(200px, calc(52vh - 60px), 400px); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.code-columns, .code-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.6rem 3rem; gap: 6px; width: 100%; align-items: baseline; }
+.code-columns, .code-row { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: 6px; width: 100%; align-items: baseline; }
 .code-columns, #treemap-caption { padding: 0 10px 4px; color: var(--muted); font-size: .78rem; }
 #treemap-caption { padding-inline: 0; }
-.code-columns span:not(:first-child), .code-count { text-align: end; font-variant-numeric: tabular-nums; }
+.code-columns #sort-codes { display: inline-flex; justify-self: end; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
+.code-columns #sort-codes:hover { color: var(--ink); }
+.code-count { text-align: end; font-variant-numeric: tabular-nums; }
 .codes .code-row { border: 0; background: transparent; font-weight: 500; text-align: start; }
 .codes .code-row:focus-visible { outline-offset: -2px; }
 .codes .code-row:hover { background: var(--soft); }

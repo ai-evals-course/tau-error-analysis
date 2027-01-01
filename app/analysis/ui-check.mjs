@@ -463,7 +463,10 @@ await test('Codes: treemap, runs and changes by hand', async () => {
   await click('#code-new');
   await until(() => document.querySelector('#codes-progress').textContent === '5 of 5 notes categorized');
   const rows = () => page(() => [...document.querySelectorAll('.code-row')].map(row => row.innerText.split('\n').join(' ')));
-  assert.deepEqual(await rows(), ['All notes 2 5', 'Uncategorized 0 0', 'Broke policy 2 3', 'Missing amount 1 1', 'Not a failure 1 1']);
+  assert.deepEqual(await rows(), ['Broke policy 2', 'Missing amount 1', 'Not a failure 1', 'Uncategorized 0']);
+  await click('#sort-codes');
+  assert.deepEqual(await rows(), ['Uncategorized 0', 'Missing amount 1', 'Not a failure 1', 'Broke policy 2']);
+  await click('#sort-codes');
   assert.deepEqual(await texts('.tile-name'), ['Broke policy', 'Missing amount'], '"Not a failure" is only in the list');
   assert.deepEqual(await texts('.tile-count'), ['2', '1']);
   assert(await shown('#treemap-caption'));
@@ -474,11 +477,15 @@ await test('Codes: treemap, runs and changes by hand', async () => {
   await click('.tile');
   assert.equal(await text('#coded-title'), 'Broke policy');
   assert.equal(await count('#coded-notes li'), 3);
+  await click('#code-list [aria-pressed="true"]');
+  assert.equal(await text('#coded-title'), 'All notes');
+  assert.equal(await count('#coded-notes li'), 5);
+  await click('.tile');
   assert.deepEqual(await texts('.placed-by'), Array(3).fill('Placed by AI'));
   await browser('select', '#coded-notes li:first-child select', 'new');
   await browser('fill', '.note-place input', 'Free shipping');
   await press('Enter');
-  await until(() => document.querySelectorAll('.code-row').length === 6);
+  await until(() => document.querySelectorAll('.code-row').length === 5);
   assert.equal(await text('#coded-status'), 'Moved to Free shipping.');
   assert.equal(await shown('#undo-run'), false);
   await browser('fill', '.code-tools input', 'Ignored policy');
@@ -512,8 +519,7 @@ await test('Codes: treemap, runs and changes by hand', async () => {
   assert.equal(await text('#infer-again'), 'Redo the categories (4 notes)');
   await click('#infer-again');
   await wait('#undo-run:not([hidden])');
-  assert.deepEqual(await rows(), ['All notes 2 5', 'Uncategorized 0 0', 'Broke policy 2 2', 'Free shipping 1 1',
-    'Missing amount 1 1', 'Not a failure 1 1', 'My own code 0 0']);
+  assert.deepEqual(await rows(), ['Broke policy 2', 'Free shipping 1', 'Missing amount 1', 'Not a failure 1', 'My own code 0', 'Uncategorized 0']);
   await click('#undo-run');
   await until(() => document.querySelector('#codes-progress').textContent === '2 of 5 notes categorized');
 
@@ -540,19 +546,24 @@ await test('Codes: treemap, runs and changes by hand', async () => {
   await until(() => document.querySelector('#coded-title').textContent === 'A new name');
   assert.deepEqual(await hidden(), { above: false, below: false, page: 0 }, 'A chosen code stays in view when it moves');
 
-  // With "All notes" chosen, the list stays where the student left it.
+  // With the category cleared, the list stays where the student left it.
   await page(() => { document.querySelector('#code-list').scrollTop = 0; });
-  await click('#code-list [data-code="all"]');
-  await page(() => { document.querySelector('#code-list').scrollTop = 60; });
+  await click('#code-list [aria-pressed="true"]');
+  const categoryScroll = await page(() => {
+    const list = document.querySelector('#code-list');
+    list.scrollTop = 60;
+    return list.scrollTop;
+  });
+  assert(categoryScroll > 0);
   await browser('fill', '#new-code-name', 'Zero');
   await press('Enter');
   await until(() => document.querySelector('#code-list').textContent.includes('Zero'));
-  assert.equal(await page(() => document.querySelector('#code-list').scrollTop), 60);
+  assert.equal(await page(() => document.querySelector('#code-list').scrollTop), categoryScroll);
   await viewport(1440, 900);
 
   await page(() => document.querySelector('#theme-toggle').click());
   await page(() => { document.querySelector('#code-list').scrollTop = 0; });
-  await click('#code-list [data-code="all"]');
+  assert.equal(await text('#coded-title'), 'All notes');
   await shot('codes-light');
   await viewport(390, 844);
   assert(await noSideScroll());

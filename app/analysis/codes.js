@@ -14,13 +14,13 @@ const undo = get('undo-run');
 const stop = get('stop-run');
 const map = get('treemap');
 const list = get('code-list');
+const sortCodes = get('sort-codes');
 const notesList = get('coded-notes');
 const query = new URLSearchParams(location.search);
 
 let data;
 let selected = query.get('code') ?? 'all';
-// The choice the code list last scrolled to.
-let shown;
+let ascending = false;
 let busy = false;
 let run;
 
@@ -55,7 +55,7 @@ function showChosen() {
 }
 
 function select(id, show = false) {
-  selected = id;
+  selected = id === selected ? 'all' : id;
   remember();
   render();
   if (show) get('coded-title').scrollIntoView({ block: 'nearest' });
@@ -102,8 +102,8 @@ function codeRow({ id, name, notes, conversations }, others) {
   button.type = 'button';
   button.dataset.code = id;
   button.setAttribute('aria-pressed', String(id === selected));
-  button.setAttribute('aria-label', name + ', ' + plural(conversations, 'conversation') + ', ' + plural(notes.length, 'note'));
-  button.append(element('span', 'code-name', name), element('span', 'code-count', String(conversations)), element('span', 'code-count', String(notes.length)));
+  button.setAttribute('aria-label', name + ', ' + plural(conversations, 'conversation'));
+  button.append(element('span', 'code-name', name), element('span', 'code-count', String(conversations)));
   button.addEventListener('click', () => {
     select(id);
     list.querySelector('[data-code="' + id + '"]').focus({ preventScroll: true });
@@ -111,6 +111,16 @@ function codeRow({ id, name, notes, conversations }, others) {
   row.append(button);
   if (others && id === selected) row.append(codeTools(id, name, notes, others));
   return row;
+}
+
+function renderCodeList(none, codes) {
+  const direction = ascending ? 1 : -1;
+  const ordered = [none, ...codes].sort((a, b) => direction * (a.conversations - b.conversations) || a.name.localeCompare(b.name));
+  list.replaceChildren(...ordered.map(code => codeRow(code, code === none ? undefined : codes.filter(other => other !== code))));
+  sortCodes.lastElementChild.textContent = ascending ? '↑' : '↓';
+  sortCodes.setAttribute('aria-label', `Conversations, sorted ${ascending ? 'lowest' : 'highest'} first`);
+  sortCodes.title = `Sort conversations ${ascending ? 'highest' : 'lowest'} first`;
+  if (selected !== 'all') showChosen();
 }
 
 // The second press confirms, so there's no pop-up. Leaving the button starts over, and so does the function it returns.
@@ -230,10 +240,7 @@ function render() {
   stop.hidden = !run;
 
   drawMap(codes);
-  list.replaceChildren(codeRow(all), codeRow(none), ...codes.map(code => codeRow(code, codes.filter(other => other !== code))));
-  // A chosen code keeps its controls in view. Otherwise the list stays where it was left.
-  if (current.id !== shown || codes.includes(current)) showChosen();
-  shown = current.id;
+  renderCodeList(none, codes);
   get('coded-title').textContent = current.name;
   get('coded-empty').textContent = { all: 'No notes yet.', none: 'Every note has a category.' }[current.id] ?? 'No note is in this category.';
   get('coded-empty').hidden = current.notes.length > 0;
@@ -293,7 +300,7 @@ async function change(body, next = selected) {
     const placed = body.action === 'place' && !failed && data.notes.find(note => note.id === body.note);
     if (placed) moved.textContent = 'Moved to ' + (data.codes.find(({ id }) => id === placed.code)?.name ?? 'Uncategorized') + '.';
     if (document.activeElement === document.body) {
-      (notesList.querySelector('[data-note="' + body.note + '"]') ?? list.querySelector('[aria-pressed="true"]')).focus({ preventScroll: true });
+      (notesList.querySelector('[data-note="' + body.note + '"]') ?? list.querySelector('[aria-pressed="true"]') ?? sortCodes).focus({ preventScroll: true });
     }
   }
 }
@@ -311,8 +318,12 @@ async function load() {
 
 picker.addEventListener('change', () => {
   selected = 'all';
-  shown = undefined;
   void load();
+});
+sortCodes.addEventListener('click', () => {
+  ascending = !ascending;
+  const { none, codes } = groups();
+  renderCodeList(none, codes);
 });
 const ultrafast = () => readFlag(settingKeys.ultrafast);
 codeNew.addEventListener('click', () => void change({ action: 'infer', ultrafast: ultrafast() }, selected === 'none' ? 'all' : selected));
