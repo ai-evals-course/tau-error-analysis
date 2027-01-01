@@ -13,6 +13,9 @@ const inferAgain = get('infer-again');
 const undo = get('undo-run');
 const stop = get('stop-run');
 const map = get('treemap');
+const mapLabel = element('span');
+mapLabel.id = 'treemap-tooltip';
+mapLabel.setAttribute('aria-hidden', 'true');
 const list = get('code-list');
 const sortCodes = get('sort-codes');
 const notesList = get('coded-notes');
@@ -40,11 +43,12 @@ function remember() {
 }
 
 function groups() {
-  const byCode = Map.groupBy(data.notes, note => note.code ?? 'none');
+  const notes = data.notes.filter(note => !note.duplicateOf);
+  const byCode = Map.groupBy(notes, note => note.code ?? 'none');
   const group = (id, name, notes = []) => ({ id, name, notes, conversations: new Set(notes.map(note => note.traceId)).size });
   const codes = data.codes.map(({ id, name }) => group(id, name, byCode.get(id)))
     .sort((a, b) => b.conversations - a.conversations || b.notes.length - a.notes.length || a.name.localeCompare(b.name));
-  return { all: group('all', 'All notes', data.notes), none: group('none', 'Uncategorized', byCode.get('none')), codes };
+  return { all: group('all', 'All notes', notes), none: group('none', 'Uncategorized', byCode.get('none')), codes };
 }
 
 // Only the list scrolls, so the page stays put.
@@ -61,7 +65,25 @@ function select(id, show = false) {
   if (show) get('coded-title').scrollIntoView({ block: 'nearest' });
 }
 
+function hideMapLabel() { mapLabel.hidden = true; }
+
+function showMapLabel(name, x, y) {
+  mapLabel.textContent = name;
+  mapLabel.hidden = false;
+  const { width, height } = mapLabel.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const gap = 8;
+  const top = y + height + 2 * gap <= clientHeight ? y + gap : y - height - gap;
+  mapLabel.style.left = Math.max(gap, Math.min(x + gap, clientWidth - width - gap)) + 'px';
+  mapLabel.style.top = Math.max(gap, top) + 'px';
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') hideMapLabel();
+});
+
 function drawMap(codes) {
+  hideMapLabel();
   const { width, height } = map.getBoundingClientRect();
   const coded = codes.filter(code => code.conversations);
   const filled = coded.filter(code => codeKey(code.name) !== codeKey(notFailure));
@@ -84,16 +106,25 @@ function drawMap(codes) {
     const { x, y, width, height } = tiles[index];
     const tile = element('button', 'tile');
     tile.type = 'button';
-    tile.title = code.name + ': ' + plural(code.conversations, 'conversation') + ', ' + plural(code.notes.length, 'note');
-    tile.setAttribute('aria-label', tile.title);
+    tile.setAttribute('aria-label', code.name + ': ' + plural(code.conversations, 'conversation') + ', ' + plural(code.notes.length, 'note'));
     tile.setAttribute('aria-pressed', String(code.id === selected));
     tile.dataset.code = code.id;
     Object.assign(tile.style, { left: x + 'px', top: y + 'px', width: Math.max(0, width - 2) + 'px', height: Math.max(0, height - 2) + 'px' });
     tile.append(element('span', 'tile-count', String(code.conversations)));
     if (width > 60 && height > 44) tile.append(element('span', 'tile-name', code.name));
+    tile.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'touch') showMapLabel(code.name, event.clientX, event.clientY);
+    });
+    tile.addEventListener('pointerleave', hideMapLabel);
+    tile.addEventListener('focus', () => {
+      if (!tile.matches(':focus-visible')) return;
+      const { left, top, height } = tile.getBoundingClientRect();
+      showMapLabel(code.name, left, top + Math.min(24, height));
+    });
+    tile.addEventListener('blur', hideMapLabel);
     tile.addEventListener('click', () => select(code.id, true));
     return tile;
-  }));
+  }), mapLabel);
 }
 
 function codeRow({ id, name, notes, conversations }, others) {
@@ -185,7 +216,9 @@ function noteRow(note, codes) {
   link.append(element('span', 'note-text', note.text));
   if (note.source === 'suggested') link.append(element('span', 'suggested-tag', 'Suggested'));
   const missing = picker.value === 'recordings' ? 'Recording deleted' : 'Trace not downloaded';
-  link.append(element('span', 'note-source', (note.trace ?? missing) + (note.atMs == null ? '' : ' · ' + formatTime(note.atMs))));
+  const source = [note.trace ?? missing, note.atMs == null ? '' : formatTime(note.atMs),
+    note.duplicateCount ? plural(note.duplicateCount + 1, 'overlapping note') : ''];
+  link.append(element('span', 'note-source', source.filter(Boolean).join(' · ')));
   body.append(link);
 
   const place = element('div', 'note-place');
@@ -230,8 +263,8 @@ function render() {
   get('edit-prompt').href = '/analysis/settings?' + new URLSearchParams({ dataset: picker.value }) + '#categorize-prompt';
   get('codes-progress').textContent = all.notes.length - none.notes.length + ' of ' + plural(all.notes.length, 'note') + ' categorized';
 
-  const hasAi = data.notes.some(note => note.by === 'ai');
-  const redo = data.notes.filter(note => note.by !== 'you').length;
+  const hasAi = all.notes.some(note => note.by === 'ai');
+  const redo = all.notes.filter(note => note.by !== 'you').length;
   codeNew.textContent = 'Categorize ' + (none.notes.length ? plural(none.notes.length, 'note') : 'notes') + ' with AI';
   codeNew.disabled = busy || !data.hasKey || !none.notes.length;
   inferAgain.textContent = 'Redo the categories' + (hasAi ? ' (' + plural(redo, 'note') + ')' : '');
@@ -340,6 +373,5 @@ get('new-code').addEventListener('submit', event => {
   });
 });
 new ResizeObserver(() => { if (data) drawMap(groups().codes); }).observe(map);
-// Notes may have changed on another page.
 window.addEventListener('pageshow', event => { if (event.persisted) void load(); });
 await load();

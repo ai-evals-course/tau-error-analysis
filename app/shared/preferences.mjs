@@ -45,7 +45,7 @@ export function bindBackLink() {
 }
 
 export function rememberPreference(key, value) {
-  try { localStorage.setItem(key, value); } catch { /* The setting still applies on this page. */ }
+  try { localStorage.setItem(key, value); } catch {}
 }
 
 export function bindThemeToggle(themeToggle, onChange) {

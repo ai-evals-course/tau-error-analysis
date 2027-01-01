@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readJsonLines } from '../shared/json-lines.mjs';
-import { defaultSuggestPrompt, proposeForTrace } from './propose.mjs';
+import { defaultSimilarPrompt, defaultSuggestPrompt, proposeForTrace } from './propose.mjs';
 import { startFixtureLab, tau } from '../test/lab.mjs';
 
 const sampleTextTrace = {
@@ -51,6 +51,96 @@ test('proposeForTrace keeps only high-confidence suggestions without a strong ex
   });
   const found = await proposeForTrace({ trace: sampleTextTrace, userNotes: [{ text: 'Offered free shipping.' }], ask });
   assert.deepEqual(found.map(item => item.text), ['Weak excuse.']);
+});
+
+test('Similar failures requires a saved note and groups matches in a view of the shared queue', async t => {
+  const lab = await startFixtureLab({ preload: new URL('../test/mock-model.mjs', import.meta.url).href });
+  t.after(lab.close);
+  await writeFile(join(lab.directory, '.env.local'), 'OPENAI_API_KEY=fixture-only-key\n');
+  const path = '/api/annotations/queue/retail-text';
+  const scope = path + '?similar=' + tau.retail;
+  const get = async path => (await fetch(lab.origin + path)).json();
+  const send = (method, path, body) => fetch(lab.origin + path, {
+    method, headers: { Origin: lab.origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.equal((await send('POST', scope, { action: 'similar' })).status, 400);
+  const notes = [
+    { id: randomUUID(), text: 'Skipped the order lookup.' },
+    { id: randomUUID(), text: 'Offered free shipping. {Unauthorized free shipping offer}', source: 'suggested' },
+  ];
+  assert.equal((await send('PUT', '/api/annotations/' + tau.retail, { revision: 0, reviewed: false, notes })).status, 200);
+  const directory = join(lab.directory, 'annotations');
+  await mkdir(directory, { recursive: true });
+  const unrelated = { id: 'existing', traceId: tau.retail, text: 'Previous suggestion.', atMs: null };
+  await writeFile(join(directory, 'queue-retail-text.json'), JSON.stringify({ items: [unrelated] }));
+  const similarPrompt = '/api/annotations/similar-prompt';
+  const suggestPrompt = '/api/annotations/suggest-prompt';
+  const custom = 'Find equivalent failures to the provided notes.\nRequire direct evidence.';
+  assert.deepEqual(await get(similarPrompt), { prompt: defaultSimilarPrompt, cutoff: 65, edited: false });
+  assert.equal((await send('PUT', similarPrompt, { prompt: custom, cutoff: 101 })).status, 400);
+  assert.equal((await send('PUT', similarPrompt, { prompt: custom + ' [below cutoff]' })).status, 200);
+  assert.equal((await send('PUT', suggestPrompt, { prompt: 'Find other problems.' })).status, 200);
+  const scan = async () => {
+    assert.equal((await send('POST', scope, { action: 'similar' })).status, 200);
+    let view = await get(scope);
+    for (let i = 0; i < 100 && view.run.active; i++) {
+      await delay(20);
+      view = await get(scope);
+    }
+    return view;
+  };
+  assert.deepEqual((await scan()).items, [], 'A predicate result of 0.64 excludes the trace');
+  await assert.rejects(readFile(join(lab.directory, 'proposal-inputs.jsonl')), { code: 'ENOENT' });
+  assert.equal((await send('PUT', similarPrompt, { prompt: custom + ' [below cutoff]', cutoff: 64 })).status, 200);
+  assert.equal((await scan()).items.length, 1, 'The saved cutoff applies to the next search');
+  assert.equal((await send('PUT', similarPrompt, { prompt: custom, cutoff: 65 })).status, 200);
+  assert.deepEqual(await get(similarPrompt), { prompt: custom, cutoff: 65, edited: true });
+  const view = await scan();
+  assert.deepEqual([view.run.active, view.run.scanned, view.run.total, view.run.failed], [false, 1, 1, 0]);
+  const decisions = (await readFile(join(lab.directory, 'decision-inputs.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(decisions.at(-1).instructions, custom);
+  const drafted = (await readFile(join(lab.directory, 'proposal-inputs.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert(drafted.at(-1).instructions.includes('sourceIndex'));
+  assert.deepEqual(view.groups, [{ id: notes[1].id, name: 'Unauthorized free shipping' }]);
+  assert.equal(view.items.length, 1);
+  const [match] = view.items;
+  assert.equal(match.traceId, tau.refund);
+  assert.equal(match.group, notes[1].id);
+  const shared = await get(path);
+  assert.equal(shared.newNotes, 1, 'A similar-failures search does not spend the broad scan');
+  assert.deepEqual(shared.groups, []);
+  assert.deepEqual(new Set(shared.items.map(item => item.id)), new Set([unrelated.id, match.id]));
+  assert.equal((await send('PUT', '/api/annotations/' + tau.retail, { revision: 1, reviewed: true, notes })).status, 200);
+  assert.equal((await send('POST', path, { action: 'scan' })).status, 200);
+  for (let i = 0; i < 100 && (await get(path)).run.active; i++) await delay(20);
+  assert.equal((await get(path)).newNotes, 0);
+  assert.equal((await get(scope)).items[0].group, match.group, 'A broader scan preserves scoped matches');
+  assert.equal((await send('POST', scope, { action: 'dismiss', ids: [unrelated.id] })).status, 409);
+  assert.equal((await send('POST', scope, { action: 'dismiss', ids: [match.id] })).status, 200);
+  const proposalLog = join(lab.directory, 'proposal-inputs.jsonl');
+  const beforeDismissedScan = await readFile(proposalLog, 'utf8');
+  assert.deepEqual((await scan()).items, []);
+  assert.equal(await readFile(proposalLog, 'utf8'), beforeDismissedScan, 'A dismissed failure does not reach drafting');
+  assert.equal((await send('POST', scope, { action: 'restore', ids: [match.id] })).status, 200);
+  assert.equal((await get(scope)).items[0].group, match.group);
+  const revised = { ...notes[1], text: 'Missed a return deadline.' };
+  assert.equal((await send('PUT', '/api/annotations/' + tau.retail, { revision: 2, reviewed: true, notes: [notes[0], revised] })).status, 200);
+  assert.deepEqual((await get(scope)).items, [], 'Editing the seed note clears results for the old issue');
+  assert.equal((await send('PUT', '/api/annotations/' + tau.retail, { revision: 3, reviewed: true, notes })).status, 200);
+  await writeFile(join(lab.directory, 'fail-decision'), '');
+  const failed = await scan();
+  assert.deepEqual([failed.items.length, failed.run.failed], [0, 1]);
+  assert.match(failed.run.error, /HTTP 503/);
+  const retried = await scan();
+  assert.deepEqual([retried.items[0].id, retried.run.failed], [match.id, 0]);
+  assert.equal((await send('POST', scope, { action: 'accept', ids: [match.id], group: match.group })).status, 200);
+  const beforeAcceptedScan = await readFile(proposalLog, 'utf8');
+  assert.deepEqual((await scan()).items, []);
+  assert.equal(await readFile(proposalLog, 'utf8'), beforeAcceptedScan, 'A saved failure on an unreviewed trace does not reach drafting');
+  assert.deepEqual((await get(path)).items.map(item => item.id), [unrelated.id]);
+  assert.equal((await send('PUT', similarPrompt, { prompt: null })).status, 200);
+  assert.deepEqual(await get(similarPrompt), { prompt: defaultSimilarPrompt, cutoff: 65, edited: false });
+  assert.equal((await get(suggestPrompt)).prompt, 'Find other problems.');
 });
 
 test('Suggest notes runs only from the button, skips reviewed traces and leaves the student in charge', async t => {

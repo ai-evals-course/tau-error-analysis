@@ -2,7 +2,7 @@ import { readJsonLines } from '../shared/json-lines.mjs';
 import { bindBackLink, bindThemeToggle, element, get, isTyping, plural, readFlag, settingKeys, shownDatasets } from '../shared/preferences.mjs';
 import { shownQuote } from '../shared/text.mjs';
 import { formatTime } from '../shared/trace.mjs';
-import { bindReviewKey, changeQueue, nextSuggestion, requestAnnotations, submitNoteOnEnter, withReviewKey } from './notes.js';
+import { bindReviewKey, changeQueue, nextSuggestion, queueChanges, queuePath, requestAnnotations, submitNoteOnEnter, withReviewKey } from './notes.js';
 
 const picker = get('queue-dataset');
 const status = get('queue-status');
@@ -13,18 +13,24 @@ const groupFilter = get('queue-group');
 const acceptGroup = get('queue-accept-group');
 const groupAI = get('queue-group-ai');
 const stopGroup = get('queue-stop-group');
+const retry = get('queue-retry');
 const query = new URLSearchParams(location.search);
 const drafts = new Map();
 const acceptAction = '[data-action="accept"]';
 const dismissAction = '[data-action="dismiss"]';
 let items = [];
 let groups = [];
-let group = query.get('group') ?? 'all';
+let source = query.get('similar') || undefined;
+let group = query.get('group') ?? (source ? undefined : 'all');
 let selected;
 let dismissed = [];
 let busy = false;
 let hasKey = false;
 let groupRun;
+let currentQueue;
+let scan;
+let refreshTimer;
+let refreshPending = false;
 
 bindThemeToggle(get('theme-toggle'));
 bindBackLink();
@@ -32,12 +38,13 @@ const visible = shownDatasets().filter(({ id }) => id !== 'recordings');
 picker.append(...visible.map(({ id, name }) => new Option(name, id, false, id === query.get('dataset'))));
 
 const itemGroup = item => item.group ?? 'ungrouped';
-const shownItems = () => group === 'all' ? items : items.filter(item => itemGroup(item) === group);
+const shownItems = () => scan?.active ? [] : !group || group === 'all' ? items : items.filter(item => itemGroup(item) === group);
 const findRow = id => [...list.children].find(row => row.dataset.id === id);
 
 function remember() {
   const params = new URLSearchParams({ dataset: picker.value });
-  if (group !== 'all') params.set('group', group);
+  if (group && (source || group !== 'all')) params.set('group', group);
+  if (source) params.set('similar', source);
   history.replaceState(null, '', '?' + params);
 }
 
@@ -105,6 +112,9 @@ function row(item) {
   const body = element('div');
   const link = element('a', '', item.trace + (item.atMs == null ? '' : ' · ' + formatTime(item.atMs)));
   link.href = '/analysis/?' + new URLSearchParams({ session: item.traceId, note: item.id });
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.title = 'Open this trace in a new tab';
   const meta = element('div', 'queue-item-meta');
   const theme = groups.find(group => group.id === item.group);
   meta.append(link);
@@ -129,22 +139,25 @@ function row(item) {
 
 function showGroups(shown) {
   const counted = Map.groupBy(items, itemGroup);
-  const option = (id, name, count) => new Option(`${name} (${count})`, id, false, id === group);
+  const option = (id, name, count) => new Option(`${name} (${count})`, id, false, id === (group ?? 'all'));
   groupFilter.replaceChildren(
     option('all', 'All suggestions', items.length),
-    option('ungrouped', 'Ungrouped', counted.get('ungrouped')?.length ?? 0),
+    ...(!source ? [option('ungrouped', 'Ungrouped', counted.get('ungrouped')?.length ?? 0)] : []),
     ...groups.map(({ id, name }) => option(id, name, counted.get(id)?.length ?? 0)),
   );
-  groupFilter.hidden = !groups.length;
-  acceptGroup.hidden = group === 'all' || group === 'ungrouped' || !shown.length;
+  groupFilter.hidden = !groups.length || Boolean(scan?.active);
+  acceptGroup.hidden = !group || group === 'all' || group === 'ungrouped' || !shown.length;
   acceptGroup.textContent = `Accept group (${shown.length})`;
 }
 
 function updateActions() {
-  groupAI.disabled = busy || !hasKey || !items.length;
+  groupAI.hidden = Boolean(source);
+  groupAI.disabled = busy || scan?.active || !hasKey || !items.length;
   groupAI.title = hasKey ? 'Group pending suggestions for review' : 'Add an OpenAI key to group suggestions';
-  picker.disabled = groupFilter.disabled = acceptGroup.disabled = clear.disabled = undo.disabled = busy;
+  picker.disabled = groupFilter.disabled = acceptGroup.disabled = clear.disabled = undo.disabled = busy || Boolean(scan?.active);
   stopGroup.hidden = !groupRun;
+  retry.hidden = !source || scan?.active || !scan?.failed;
+  retry.disabled = busy;
 }
 
 function showStatus(message, failed = false) {
@@ -157,10 +170,13 @@ function show(queue, acceptedId) {
   const focused = active?.closest('#queue-list li')?.dataset.id;
   const before = shownItems();
   const index = Math.max(before.findIndex(item => item.id === selected), 0);
+  currentQueue = queue;
+  scan = queue.run;
   items = queue.items;
   groups = queue.groups ?? [];
   hasKey = queue.hasKey;
-  if (!groups.length || (group !== 'all' && group !== 'ungrouped' && !groups.some(entry => entry.id === group))) group = 'all';
+  const validGroup = groups.some(entry => entry.id === group) || (!source && group === 'ungrouped' && groups.length > 0);
+  if (!scan?.active && group !== 'all' && !validGroup) group = source ? groups[0]?.id : 'all';
   const shown = shownItems();
   const next = acceptedId ? nextSuggestion(before, acceptedId, shown)
     : shown.find(item => item.id === selected) ?? shown[Math.min(index, shown.length - 1)];
@@ -168,18 +184,24 @@ function show(queue, acceptedId) {
     if (!items.some(item => item.id === id)) drafts.delete(id);
   }
   remember();
+  get('queue-source').hidden = !queue.source;
+  get('queue-source-link').textContent = queue.source ? 'Similar to ' + queue.source : '';
+  get('queue-source-link').href = '/analysis/?' + new URLSearchParams({ session: source });
+  get('queue-all').href = '/analysis/queue?' + new URLSearchParams({ dataset: picker.value });
   showGroups(shown);
   list.replaceChildren(...shown.map(row));
   selectRow(next?.id);
   const empty = get('queue-empty');
-  empty.hidden = Boolean(shown.length);
-  empty.textContent = group === 'all' ? 'No suggested notes.' : 'No suggested notes in this group.';
-  get('queue-count').textContent = plural(shown.length, 'suggested note');
+  empty.hidden = Boolean(shown.length || scan?.active);
+  empty.textContent = group && group !== 'all' ? 'No suggested notes in this group.'
+    : scan?.failed ? 'No results to review.' : source ? 'No similar failures to review.' : 'No suggested notes.';
+  get('queue-count').textContent = scan?.active ? '' : plural(shown.length, 'suggested note');
   clear.hidden = !shown.length;
-  clear.textContent = group === 'all' ? 'Clear all' : 'Clear shown';
+  clear.textContent = !source && group === 'all' ? 'Clear all' : 'Clear shown';
   undo.hidden = !dismissed.length;
   updateActions();
-  const toolbarFocus = groupFilter.hidden ? groupAI : groupFilter;
+  watchScan();
+  const toolbarFocus = groupFilter.hidden ? picker : groupFilter;
   if (acceptedId) {
     const row = findRow(selected);
     (row?.querySelector(acceptAction + ':enabled') ?? row?.querySelector('textarea') ?? toolbarFocus).focus();
@@ -207,30 +229,51 @@ async function run(request, acceptedId) {
   } catch (error) {
     queue = error.current;
     const stopped = groupRun?.signal.aborted;
-    if (groupRun && (stopped || error.status === 409)) queue = await requestAnnotations('/queue/' + picker.value).catch(() => queue);
+    if (groupRun && (stopped || error.status === 409)) queue = await fetchQueue().catch(() => queue);
     showStatus(stopped ? 'Grouping stopped.' : error.message, !stopped);
   } finally {
     busy = false;
     updateActions();
   }
   if (queue) show(queue, succeeded ? acceptedId : undefined);
+  if (queue?.message) showStatus(queue.message);
+  if (refreshPending) {
+    refreshPending = false;
+    void refresh();
+  }
   return succeeded;
 }
 
 const act = (action, ids, options) => run(async () => {
-  const queue = await changeQueue(picker.value, { action, ids, ...options });
+  const queue = await changeQueue(picker.value, { action, ids, ...options }, source);
   dismissed = action === 'dismiss' ? ids : [];
   return queue;
 }, action === 'accept' ? ids[0] : undefined);
 
-function load() {
-  dismissed = [];
-  return run(() => requestAnnotations('/queue/' + picker.value));
+const fetchQueue = () => requestAnnotations(queuePath(picker.value, source));
+function refresh() {
+  if (!busy) return run(fetchQueue);
+  refreshPending = true;
+  return false;
+}
+
+retry.addEventListener('click', () => void run(() =>
+  changeQueue(picker.value, { action: 'similar', ultrafast: readFlag(settingKeys.ultrafast) }, source)));
+
+function watchScan() {
+  clearTimeout(refreshTimer);
+  if (scan?.active) {
+    showStatus(`Checking ${scan.scanned} of ${scan.total} conversations…`);
+    refreshTimer = setTimeout(async () => { if (!await refresh() && scan?.active) watchScan(); }, 1200);
+  } else if (scan?.failed) {
+    showStatus(`${plural(scan.failed, 'conversation')} could not be checked. ${scan.error ?? ''}`.trim(), true);
+  }
 }
 
 async function requestGroups(signal) {
   showStatus('Categorizing suggestions…');
-  const response = await fetch('/api/annotations/queue/' + picker.value, {
+  const dataset = picker.value;
+  const response = await fetch('/api/annotations' + queuePath(dataset), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({ action: 'group-ai', ultrafast: readFlag(settingKeys.ultrafast) }),
   });
@@ -240,7 +283,10 @@ async function requestGroups(signal) {
   }
   for await (const event of readJsonLines(response.body)) {
     if (event.type === 'progress') showStatus(event.message);
-    if (event.type === 'result') return event.data;
+    if (event.type === 'result') {
+      queueChanges.postMessage(dataset);
+      return event.data;
+    }
     if (event.type === 'error') throw Object.assign(new Error(event.message), { status: event.status });
   }
   throw new Error('Grouping ended without a result. Try again.');
@@ -293,12 +339,15 @@ bindReviewKey('a', target => rowAction(acceptAction, target));
 bindReviewKey('d', target => rowAction(dismissAction, target));
 groupFilter.addEventListener('change', () => {
   group = groupFilter.value;
-  show({ items, groups, hasKey });
+  show(currentQueue);
 });
 picker.addEventListener('change', () => {
+  source = undefined;
   group = 'all';
   selected = undefined;
-  void load();
+  dismissed = [];
+  void refresh();
 });
-window.addEventListener('pageshow', event => { if (event.persisted) void load(); });
-void load();
+window.addEventListener('pageshow', event => { if (event.persisted) void refresh(); });
+queueChanges.addEventListener('message', event => { if (event.data === picker.value) void refresh(); });
+void refresh();

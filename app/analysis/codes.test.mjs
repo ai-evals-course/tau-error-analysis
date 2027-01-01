@@ -60,20 +60,55 @@ test('a run codes notes in batches, merges codes and saves everything at once', 
   await lab.write(tau.refund, [...Array.from({ length: 6 }, (_, index) => 'Fast ' + index + ' {Early lookup too}' + fixtureKey), 'No {Not a failure}']);
   const result = await lab.infer();
   assert.deepEqual(result.updates.slice(0, -1).map(update => update.message),
-    ['Categorizing notes, batch 1 of 2…', 'Categorizing notes, batch 2 of 2…', 'Merging categories that mean the same thing…']);
+    ['Consolidating overlapping notes…', 'Categorizing notes, batch 1 of 2…', 'Categorizing notes, batch 2 of 2…', 'Merging categories that mean the same thing…']);
   assert.deepEqual([result.revision, names(result), result.canUndo], [1, ['Early lookup', 'Not a failure'], true]);
   assert(result.codes.every(code => code.by === 'ai') && result.notes.every(note => note.code && note.by === 'ai'));
-  const [first, second, merge] = await lab.inputs();
+  const [consolidation, first, second, merge] = await lab.inputs();
+  assert.deepEqual(consolidation.conversations.map(group => group.length), [20, 7]);
   assert.deepEqual([first.notes.length, second.notes.length], [25, 2]);
   assert(second.codes.includes('Early lookup'));
   assert.deepEqual(merge.proposed.sort(), ['Early lookup', 'Early lookup too', 'Not a failure']);
   assert([first, merge].every(input => input.instructions.includes('about 5 to 10 categories')), 'Both passes get the instructions');
-  assert(!JSON.stringify([first, second, merge]).includes(fixtureKey));
+  assert(!JSON.stringify([consolidation, first, second, merge]).includes(fixtureKey));
 
   const exported = (await (await lab.get('/api/annotations/export')).text()).trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(exported.map(({ dataset, trace, notes }) => [dataset, trace, notes.length]), [['retail-text', 'Task 1', 20], ['retail-text', 'Task 2', 7]]);
   assert.deepEqual([exported[1].notes[6].code, exported[1].notes[6].codedBy], ['Not a failure', 'ai']);
   assert.deepEqual((await lab.state('/api/annotations/codes/airline-text')).notes, [], 'Each dataset has its own codes');
+});
+
+test('overlapping notes count once per conversation and keep their original text', async t => {
+  const lab = await open(t);
+  await lab.addKey();
+  const first = 'No link to the return instructions. [same return] {Missing return link}';
+  const repeat = 'Only promised an email with return instructions. [same return] {Email only}';
+  const other = 'Did not explain the handoff. {Unexplained transfer}';
+  const original = await lab.write(tau.retail, [first, repeat, other]);
+  await lab.write(tau.refund, [first, other]);
+  const view = await lab.infer();
+  const [primary, duplicate, distinct, independent] = view.notes;
+  assert.equal(primary.duplicateCount, 1);
+  assert.equal(duplicate.duplicateOf, tau.retail + '/' + primary.id);
+  assert.equal(duplicate.code, primary.code);
+  assert(!distinct.duplicateOf && !independent.duplicateOf);
+  assert.equal(independent.code, primary.code);
+  const [, classify] = await lab.inputs();
+  assert.deepEqual(classify.notes.map(note => note.text), [first, other, first, other]);
+  assert.deepEqual(await lab.state('/api/annotations/' + tau.retail), original);
+  const [exported] = (await (await lab.get('/api/annotations/export')).text()).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(exported.notes.map(note => note.text), [first, repeat, other]);
+  assert.equal(exported.notes[1].code, 'Missing return link');
+
+  const added = 'No direct return link was given. [same return] {Link missing}';
+  const updated = await lab.write(tau.retail, [first, repeat, other, added], original);
+  const inputsBefore = (await lab.inputs()).length;
+  assert.equal((await lab.infer()).notes[0].duplicateCount, 2);
+  assert.equal((await lab.inputs()).length, inputsBefore + 1, 'A duplicate of a categorized note only needs consolidation');
+  const undone = await lab.change('undo');
+  assert.equal(undone.notes[0].duplicateCount, 1);
+  assert.equal(undone.notes.find(note => note.text === added).code, null);
+  await lab.write(tau.retail, [first, 'Return was initiated on the wrong item.', other, added], updated);
+  assert(!(await lab.state()).notes.some(note => note.duplicateOf), 'Editing a note invalidates its old grouping');
 });
 
 test('the second run keeps what you did and redoes the rest', async t => {

@@ -499,7 +499,6 @@ audio { width: 100%; margin-top: 5px; }
 #conversation-transcript > li[data-track="GPT-Live"] { --speaker: var(--voice); }
 #traffic-events > li:last-child, .step:last-child { border-bottom: 0; }
 
-/* Shared conversation surfaces for text chat and voice transcripts. */
 .message, .transcript-turn, .transcript-turn:disabled {
   padding: 9px 13px;
   border: 1px solid var(--line);
@@ -662,7 +661,6 @@ pre {
   .activity-payload h4, #conversation-transcript .tool-lifecycle, .backend-turn p, .backend-turn pre, .backend-turn .backend-text { margin-inline-start: 18px; }
 }
 
-/* The sidebar. Below each app's breakpoint it becomes a drawer over the page. */
 body { display: grid; grid-template-columns: 54px minmax(0, 1fr); }
 body.sidebar-open:not(.sidebar-drawer) { grid-template-columns: 272px minmax(0, 1fr); }
 #trace-sidebar {

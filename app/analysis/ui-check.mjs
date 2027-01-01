@@ -27,7 +27,6 @@ async function addNote(message) {
   await press('Enter');
   await until(count => document.querySelectorAll('#note-list li').length === count, before + 1);
 }
-// Drags over the words with the mouse, as a person would.
 async function highlight(words) {
   const [from, to] = await page(words => {
     const node = [...document.querySelectorAll('.message-text')].find(node => node.checkVisibility() && node.textContent.includes(words));
@@ -430,7 +429,6 @@ await test('Codes: treemap, runs and changes by hand', async () => {
   await wait('#code-new:enabled');
   await writeFile(join(lab.directory, 'release-model'), '');
 
-  // Both prompts are edited in Settings. The categorize prompt belongs to the dataset the Analysis page showed.
   await click('#edit-prompt');
   await until(() => document.querySelector('#categorize-prompt-text')?.value.startsWith('Name the kind of failure'));
   assert.equal(await page(() => document.querySelector('#categorize-dataset').value), 'retail-text');
@@ -473,6 +471,11 @@ await test('Codes: treemap, runs and changes by hand', async () => {
   const [big, small] = await page(() => [...document.querySelectorAll('.tile')].map(tile => tile.offsetWidth * tile.offsetHeight));
   assert(Math.abs(big / small - 2) < 0.05, 'A tile’s area follows its number of conversations');
   await shot('codes-dark');
+  await browser('hover', '.tile:last-of-type');
+  assert(await shown('#treemap-tooltip'));
+  assert.equal(await text('#treemap-tooltip'), await text('.tile:last-of-type .tile-name'));
+  await browser('hover', '#treemap-caption');
+  assert.equal(await shown('#treemap-tooltip'), false);
 
   await click('.tile');
   assert.equal(await text('#coded-title'), 'Broke policy');
@@ -615,6 +618,10 @@ await test('Suggest notes: sidebar button, in-situ and bulk review', async () =>
   assert.equal(await page(() => document.querySelector('#suggest-notes').title), 'Find problems based on your annotations so far');
   assert.equal(await shown('#queue-filter-row'), false, 'The filter waits for suggestions');
   await until(() => document.querySelector('#review-progress').textContent === '1 of 2 reviewed');
+  const { tabs: [traceTab] } = await browser('tab', 'list');
+  await browser('tab', 'new', '--label', 'review', lab.origin + '/analysis/queue?dataset=retail-text');
+  await wait('#queue-empty:not([hidden])');
+  await browser('tab', traceTab.tabId);
   await page(() => {
     const items = document.querySelector('#trace-items');
     items.style.maxHeight = '40px';
@@ -628,7 +635,7 @@ await test('Suggest notes: sidebar button, in-situ and bulk review', async () =>
   await until(() => document.querySelector('#suggest-notes').getAttribute('aria-disabled') === 'true');
   assert.equal(await page(() => document.querySelector('#suggest-notes').title), 'Write another note to search again.');
   await shot('suggest-sidebar-dark');
-  await click('#open-queue');
+  await browser('tab', 'review');
   await wait('#queue-list li');
   assert.equal(await text('#queue-list p'), 'Offered extra perk without checking policy.');
   assert.equal(await text('#queue-list a'), 'Task 2', 'The reviewed trace is not checked');
@@ -704,6 +711,11 @@ await test('Suggest notes: sidebar button, in-situ and bulk review', async () =>
   assert.equal(await text('#note-list .note-text'), 'Offered extra perk without checking policy. Suggested');
   assert.equal(await count('mark[data-proposed]'), 0);
   assert.equal(await count('mark'), 1);
+  const { tabs } = await browser('tab', 'list');
+  const openedTrace = tabs.find(tab => tab.active);
+  await browser('tab', 'review');
+  await until(() => document.querySelectorAll('#queue-list li').length === 1);
+  await browser('tab', openedTrace.tabId);
   await click('#proposed-list [data-dismiss-proposal]');
   await until(() => !document.querySelector('#queue-filter-row').checkVisibility());
   const suggestOff = () => page(() => document.querySelector('#suggest-notes').getAttribute('aria-disabled'));
@@ -755,6 +767,67 @@ await test('Suggest notes: sidebar button, in-situ and bulk review', async () =>
   assert.equal(await count('#toast:popover-open'), 0, 'Escape dismisses the toast');
   assert.equal(await page(() => document.querySelector('#trace-nav').hidden), false, 'Escape on toast keeps the sidebar open');
   assert.equal(await suggestOff(), 'false', 'A failed search can run again');
+}, { preload: new URL('../test/mock-model.mjs', import.meta.url).href });
+
+await test('Find similar failures opens its group ready to accept', async () => {
+  await writeFile(join(lab.directory, '.env.local'), 'OPENAI_API_KEY=fixture-only-key\n');
+  await open('/analysis/?session=' + tau.refund);
+  await session(tau.refund);
+  const { tabs: [traceTab] } = await browser('tab', 'list');
+  await browser('tab', 'new', lab.origin + '/analysis/?session=' + tau.retail);
+  await session(tau.retail);
+  assert.equal(await shown('#find-similar'), false);
+  await addNote('Offered free shipping against policy. [pause] {Unauthorized free shipping offer}');
+  await browser('tab', traceTab.tabId);
+  await click(`#trace-items a[data-id="${tau.retail}"]`);
+  await session(tau.retail);
+  await browser('fill', '#note-input', 'Unsaved draft');
+  await click('#find-similar');
+  assert.match(await text('#notes-status'), /Save or clear your draft/);
+  await browser('fill', '#note-input', '');
+
+  await writeFile(join(lab.directory, 'fail-decision'), '');
+  await click('#find-similar');
+  await until(() => /Checking \d+ of 1/.test(document.querySelector('#queue-status')?.textContent));
+  assert.equal(new URL(await url()).searchParams.get('group'), null, 'Active scan keeps group unset');
+  assert.equal(await shown('#queue-accept-group'), false);
+  await writeFile(join(lab.directory, 'release-model'), '');
+  await wait('#queue-retry:not([hidden])');
+  assert.equal(await text('#queue-empty'), 'No results to review.');
+  assert.equal(new URL(await url()).searchParams.get('group'), null, 'Failed empty scan keeps group unset');
+
+  await click('#queue-retry');
+  await wait('#queue-accept-group:not([hidden])');
+  assert.equal(await shown('#queue-retry'), false);
+  const match = await value('#queue-group');
+  assert.notEqual(match, 'all');
+  assert.equal(await text('#queue-group option:checked'), 'Unauthorized free shipping (1)');
+  assert.equal(await text('.queue-item-group'), 'Unauthorized free shipping');
+
+  await browser('select', '#queue-group', 'all');
+  assert.equal(await shown('#queue-accept-group'), false);
+  await browser('reload');
+  await wait('#queue-group:not([hidden])');
+  assert.equal(await value('#queue-group'), 'all');
+
+  await page(id => fetch('/api/annotations/' + id, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision: 0, reviewed: true, notes: [] }),
+  }), tau.refund);
+  await click('#back');
+  await session(tau.retail);
+  await click('#find-similar');
+  await wait('#queue-accept-group:not([hidden])');
+  assert.equal(await value('#queue-group'), match);
+  await click('#queue-accept-group');
+  await wait('#queue-empty:not([hidden])');
+  const saved = await page(async id => (await (await fetch('/api/annotations/' + id)).json()).notes, tau.refund);
+  assert.equal(saved.length, 1);
+
+  await click('#back');
+  await session(tau.retail);
+  await click('#find-similar');
+  await until(() => /no unreviewed conversations/.test(document.querySelector('#notes-status')?.textContent));
 }, { preload: new URL('../test/mock-model.mjs', import.meta.url).href });
 
 if (failed) process.exitCode = 1;

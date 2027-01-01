@@ -80,7 +80,7 @@ def run(out: Path, cast: dict) -> str:
     if not (d / "simulation.json").exists():
         (d / ".claim").unlink(missing_ok=True)  # left by a run that died
         (d / "cast.json").write_text(json.dumps(cast, indent=1))
-        persona = "" if cast["persona"] == "Script" else cast["persona_text"]  # the script already carries its own
+        persona = "" if cast["persona"] == "Script" else cast["persona_text"]
         cmd = [sys.executable, str(HERE / "call.py"), "--task", cast["task"], "--out", str(d),
                "--agent-voice", AGENT_VOICE, "--customer-voice", cast["customer_voice"], "--persona", persona,
                "--max-seconds", "900"]

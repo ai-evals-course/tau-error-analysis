@@ -1,15 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { json, readJson, startJsonLines } from '../shared/http.mjs';
 import { traceJson } from '../shared/redact.mjs';
 import { getEnv, getKey } from '../shared/storage.mjs';
 import { captureId, datasets } from '../shared/trace.mjs';
 import { listTraces } from '../shared/traces.mjs';
-import { codeModel, inferCodes } from './infer-codes.mjs';
+import { codeModel, consolidateNotes, inferCodes } from './infer-codes.mjs';
 import { codeKey, codeName, defaultInstructions, updateInstructions } from './instructions.mjs';
 import { listReviews, queueAnnotationOperation, readStoredJson, writeStoredJson } from './store.mjs';
 
-// Each dataset has its own file: { revision, instructions, codes: [{ id, name, by }],
-// placements: { "trace/note": { code, by } }, undo: { codes, placements } }. by is "you" or "ai".
 const fileFor = dataset => 'codes-' + dataset + '.json';
 const noteKey = note => note.traceId + '/' + note.id;
 const running = new Set();
@@ -29,6 +27,32 @@ export async function readAnalysis(dataset, preloaded) {
 
 const notesIn = reviews => reviews.flatMap(({ traceId, trace, notes }) =>
   notes.map(note => ({ ...note, traceId, trace: trace?.title ?? null })));
+const noteStamp = ({ text, atMs, highlight }) => JSON.stringify([text, atMs, highlight]);
+const duplicateStamp = (note, primary) => createHash('sha256').update(noteStamp(note)).update(noteStamp(primary)).digest('hex');
+
+// An edited or deleted note makes its old duplicate link invalid.
+function activeDuplicates(state, notes) {
+  const byId = new Map(notes.map(note => [noteKey(note), note]));
+  return new Map(Object.entries(state.duplicates ?? {}).filter(([id, { of, stamp }]) => {
+    const note = byId.get(id);
+    const primary = byId.get(of);
+    return note && primary && duplicateStamp(note, primary) === stamp;
+  }));
+}
+
+export function annotatedNotes({ state, reviews }) {
+  const notes = notesIn(reviews);
+  const duplicates = activeDuplicates(state, notes);
+  const byPrimary = Map.groupBy(duplicates.values(), ({ of }) => of);
+  return notes.map(note => {
+    const id = noteKey(note);
+    const duplicateOf = duplicates.get(id)?.of;
+    const placement = state.placements[duplicateOf ?? id];
+    const count = byPrimary.get(id)?.length;
+    return { ...note, code: placement?.code ?? null, by: placement ? (duplicateOf ? 'ai' : placement.by) : null,
+      ...(duplicateOf && { duplicateOf }), ...(count && { duplicateCount: count }) };
+  });
+}
 
 function view({ state, reviews }, key) {
   return {
@@ -36,7 +60,7 @@ function view({ state, reviews }, key) {
     instructions: state.instructions ?? defaultInstructions,
     edited: state.instructions !== null,
     codes: state.codes,
-    notes: notesIn(reviews).map(note => ({ ...note, code: null, by: null, ...state.placements[noteKey(note)] })),
+    notes: annotatedNotes({ state, reviews }),
     canUndo: Boolean(state.undo),
     hasKey: Boolean(key),
   };
@@ -90,6 +114,7 @@ function change(state, input, notes, key) {
     } else if (input.code !== null && !code) {
       return wrong('Choose a category that exists.');
     }
+    delete state.duplicates?.[id];
     if (target) state.placements[id] = { code: target.id, by: 'you' };
     else delete state.placements[id];
     return {};
@@ -137,7 +162,7 @@ function save(dataset, revision, mutate, signal) {
     const [analysis, key] = await Promise.all([readAnalysis(dataset), getKey()]);
     const { state } = analysis;
     if (revision !== undefined && state.revision !== revision) return stale;
-    const notes = new Map(notesIn(analysis.reviews).map(note => [noteKey(note), note.text]));
+    const notes = new Map(notesIn(analysis.reviews).map(note => [noteKey(note), note]));
     const { error, status, added } = mutate(state, notes, key);
     if (error) return { status, error };
     for (const id of Object.keys(state.placements)) if (!notes.has(id)) delete state.placements[id];
@@ -148,26 +173,52 @@ function save(dataset, revision, mutate, signal) {
 }
 
 // "Redo the categories" redoes the AI's own work. It keeps notes you placed, categories you made and categories holding your notes.
+function needsCode(state, note, again) {
+  const placement = state.placements[noteKey(note)];
+  return !placement || (again && placement.by === 'ai');
+}
+
 function planRun({ state, reviews }, again) {
   const placed = Object.values(state.placements);
   const yours = new Set(placed.filter(({ by }) => by === 'you').map(({ code }) => code));
+  const notes = notesIn(reviews);
+  const duplicates = activeDuplicates(state, notes);
   return {
     codes: again ? state.codes.filter(code => code.by === 'you' || yours.has(code.id)) : state.codes,
-    targets: notesIn(reviews).filter(note => {
-      const placement = state.placements[noteKey(note)];
-      return !placement || (again && placement.by === 'ai');
-    }),
+    conversations: [...Map.groupBy(notes, note => note.traceId).values()].filter(group =>
+      group.some(note => (again || !duplicates.has(noteKey(note))) && needsCode(state, note, again))),
   };
 }
 
-function applyRun(state, notes, { codes, targets }, labels) {
-  if (targets.some(note => notes.get(noteKey(note)) !== note.text)) {
+function chooseDuplicates(state, groups, again) {
+  const duplicates = new Map();
+  const placedBy = note => state.placements[noteKey(note)]?.by;
+  for (const group of groups) {
+    const manual = group.filter(note => placedBy(note) === 'you');
+    if (manual.length > 1) continue;
+    const primary = manual[0] ?? (!again ? group.find(note => placedBy(note)) : undefined) ??
+      group.find(note => note.source !== 'suggested') ?? group[0];
+    for (const note of group) {
+      if (note !== primary) duplicates.set(noteKey(note), { of: noteKey(primary), stamp: duplicateStamp(note, primary) });
+    }
+  }
+  return duplicates;
+}
+
+function applyRun(state, notes, { codes, candidates, targets, duplicates }, labels) {
+  if (candidates.some(note => !notes.has(noteKey(note)) || noteStamp(notes.get(noteKey(note))) !== noteStamp(note))) {
     return { status: 409, error: 'A note changed during the run, so nothing was saved. Try again.' };
   }
-  const { codes: oldCodes, placements: oldPlacements } = state;
-  state.undo = { codes: oldCodes, placements: oldPlacements };
+  state.undo = { codes: state.codes, placements: state.placements, duplicates: state.duplicates ?? {} };
   state.codes = [...codes];
-  state.placements = { ...oldPlacements };
+  state.placements = { ...state.placements };
+  const updatedDuplicates = activeDuplicates(state, [...notes.values()]);
+  for (const note of candidates) updatedDuplicates.delete(noteKey(note));
+  for (const [id, duplicate] of duplicates) {
+    updatedDuplicates.set(id, duplicate);
+    delete state.placements[id];
+  }
+  state.duplicates = Object.fromEntries(updatedDuplicates);
   targets.forEach((note, index) => {
     let code = find(state.codes, labels[index]);
     if (!code) state.codes.push(code = { id: randomUUID(), name: labels[index], by: 'ai' });
@@ -186,17 +237,25 @@ async function infer(response, dataset, { revision, again, ultrafast }) {
     const [analysis, key, model] = await Promise.all([readAnalysis(dataset), getKey(), getEnv('OPENAI_MODEL')]);
     if (controller.signal.aborted) return;
     if (revision !== analysis.state.revision) return json(response, 409, { error: stale.error });
-    const plan = planRun(analysis, Boolean(again));
-    if (!plan.targets.length) return json(response, 200, view(analysis, key));
+    const { codes, conversations } = planRun(analysis, Boolean(again));
+    if (!conversations.length) return json(response, 200, view(analysis, key));
     if (!key) return json(response, 503, { error: 'Put your OpenAI key in .local/.env.local first.' });
     const send = startJsonLines(response);
     try {
-      const labels = await inferCodes(plan.targets.map(note => note.text), plan.codes.map(code => code.name),
-        analysis.state.instructions ?? defaultInstructions, codeModel(key, controller.signal, model, ultrafast !== false), message => {
-          controller.signal.throwIfAborted();
-          send({ type: 'progress', message });
-        });
-      const result = await save(dataset, revision, (state, notes) => applyRun(state, notes, plan, labels), controller.signal);
+      const ask = codeModel(key, controller.signal, model, ultrafast !== false);
+      const report = message => {
+        controller.signal.throwIfAborted();
+        send({ type: 'progress', message });
+      };
+      const repeated = conversations.filter(group => group.length > 1);
+      if (repeated.length) report('Consolidating overlapping notes…');
+      const duplicates = chooseDuplicates(analysis.state, await consolidateNotes(repeated, ask), Boolean(again));
+      const candidates = conversations.flat();
+      const targets = candidates.filter(note => !duplicates.has(noteKey(note)) && needsCode(analysis.state, note, Boolean(again)));
+      const labels = await inferCodes(targets.map(note => note.text), codes.map(code => code.name),
+        analysis.state.instructions ?? defaultInstructions, ask, report);
+      const result = await save(dataset, revision, (state, notes) => applyRun(state, notes,
+        { codes, candidates, targets, duplicates }, labels), controller.signal);
       if (!controller.signal.aborted) send(result.status === 200
         ? { type: 'result', data: result.data }
         : { type: 'error', status: result.status, message: result.error });

@@ -14,6 +14,8 @@ Aim for about 5 to 10 categories in total.
 If a note describes several failures, use the one that happened first.
 If a note doesn't describe a failure, use the category "${notFailure}".`;
 
+export const reviewGroupInstructions = `Group notes by shared failure. Give each group a noun phrase of at most three words. Name the missing step or UI element when relevant. Give distinct failures separate names.`;
+
 const avoidLine = name => `Don't use the category "${name}".`;
 const replaceLine = (next, old) => `Use "${next}" instead of "${old}".`;
 const parseReplace = line => /^Use "([^"]+)" instead of "([^"]+)"\.$/.exec(line);

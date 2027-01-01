@@ -1,4 +1,3 @@
-// One Responses call that returns JSON in the shape of `schema`.
 export async function ask({ key, model, effort, instructions, input, schema }) {
   const body = {
     model, instructions, input, store: false, max_output_tokens: 4096, reasoning: { effort },

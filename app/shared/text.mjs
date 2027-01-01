@@ -22,7 +22,6 @@ function inlineValue(value, skipKey, skipVal) {
   return entries.map(([key, child]) => key + ': ' + inlineItem(child)).join(', ');
 }
 
-// Formats structured tool args/results into compact, human-readable lines without JSON noise.
 export function formatValue(value, indent = '') {
   if (isPrimitive(value)) return indent + String(value);
   if (Array.isArray(value)) {

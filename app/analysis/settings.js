@@ -32,14 +32,20 @@ for (const link of document.querySelectorAll('#settings-screens a')) {
 window.addEventListener('hashchange', showScreen);
 showScreen();
 
-// A prompt box. load and save each return { prompt, edited }. Saving null goes back to the default.
 function promptForm(form, { load, save, resetQuestion }) {
   const text = form.querySelector('textarea');
+  const cutoff = form.querySelector('input[type="range"]');
+  const output = form.querySelector('output');
   const [submit, reset] = form.querySelectorAll('button');
   const status = form.querySelector('.prompt-status');
   let saved = '';
-  const changed = () => text.value.trim() !== saved;
+  let savedCutoff = cutoff?.valueAsNumber;
+  const changed = () => text.value.trim() !== saved || cutoff?.valueAsNumber !== savedCutoff;
   const canSave = () => Boolean(text.value.trim()) && changed();
+  const showCutoff = () => {
+    output.value = cutoff.value + '%';
+    cutoff.setAttribute('aria-valuetext', output.value);
+  };
   const say = (message, error = false) => {
     status.textContent = message;
     status.toggleAttribute('data-error', error);
@@ -50,6 +56,10 @@ function promptForm(form, { load, save, resetQuestion }) {
       const result = await task();
       if (!result) return;
       text.value = saved = result.prompt;
+      if (cutoff) {
+        cutoff.value = savedCutoff = result.cutoff;
+        showCutoff();
+      }
       reset.hidden = !result.edited;
       say(message);
     } catch (error) {
@@ -59,13 +69,16 @@ function promptForm(form, { load, save, resetQuestion }) {
       submit.disabled = !canSave();
     }
   }
-  text.addEventListener('input', () => {
+  const onInput = () => {
+    if (cutoff) showCutoff();
     submit.disabled = !canSave();
     say('');
-  });
+  };
+  text.addEventListener('input', onInput);
+  cutoff?.addEventListener('input', onInput);
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (canSave()) void run(() => save(text.value), 'Saved.');
+    if (canSave()) void run(() => save(text.value, cutoff?.valueAsNumber), 'Saved.');
   });
   reset.addEventListener('click', () => {
     if (confirm(resetQuestion)) void run(() => save(null), 'Back to the default.');
@@ -73,12 +86,19 @@ function promptForm(form, { load, save, resetQuestion }) {
   return { load: () => run(load), changed };
 }
 
-const suggest = promptForm(get('suggest-prompt'), {
-  load: () => requestAnnotations('/suggest-prompt'),
-  save: prompt => requestAnnotations('/suggest-prompt', { method: 'PUT', body: { prompt } }),
-  resetQuestion: 'Go back to the default Suggest notes prompt?',
-});
-void suggest.load();
+function reviewPrompt(kind, label) {
+  const id = kind + '-prompt';
+  const prompt = promptForm(get(id), {
+    load: () => requestAnnotations('/' + id),
+    save: (prompt, cutoff) => requestAnnotations('/' + id, { method: 'PUT', body: { prompt, cutoff } }),
+    resetQuestion: kind === 'similar' ? 'Reset the Find similar failures prompt and cutoff?' : `Go back to the default ${label} prompt?`,
+  });
+  void prompt.load();
+  return prompt;
+}
+
+const suggest = reviewPrompt('suggest', 'Suggest notes');
+const similar = reviewPrompt('similar', 'Find similar failures');
 
 const query = new URLSearchParams(location.search);
 const picker = get('categorize-dataset');
@@ -101,7 +121,6 @@ picker.addEventListener('change', () => {
   current = picker.value;
   void categorize.load();
 });
-// Options can show or hide a dataset, so this runs again after each change there.
 function listDatasets(wanted) {
   picker.replaceChildren(...shownDatasets().map(({ id, name }) => new Option(name, id, false, id === wanted)));
   if (picker.value === current) return;
@@ -111,7 +130,7 @@ function listDatasets(wanted) {
 listDatasets(query.get('dataset'));
 
 window.addEventListener('beforeunload', event => {
-  if (!suggest.changed() && !categorize.changed()) return;
+  if (![suggest, similar, categorize].some(prompt => prompt.changed())) return;
   event.preventDefault();
   event.returnValue = '';
 });

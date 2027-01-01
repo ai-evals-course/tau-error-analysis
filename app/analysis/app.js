@@ -6,7 +6,7 @@ import { datasets } from '../shared/trace.mjs';
 import { createConversation } from './conversation.js';
 import { showDetails } from './details.js';
 import { createFilters } from './filters.mjs';
-import { changeQueue, createNotes, nextSuggestion, requestAnnotations } from './notes.js';
+import { changeQueue, createNotes, nextSuggestion, queueChanges, requestAnnotations } from './notes.js';
 
 const navigation = document.querySelector('.review-navigation');
 const layout = document.querySelector('.review-layout');
@@ -14,6 +14,7 @@ const status = get('review-status');
 const callView = get('analysis-review');
 const conversationView = get('conversation');
 const suggest = get('suggest-notes');
+const similar = get('find-similar');
 const toast = get('toast');
 
 let traces = [];
@@ -22,8 +23,7 @@ let loaded = false;
 let loadRequest;
 let syncTimer;
 let queueItems = [];
-// The dataset whose search started here, until the search ends.
-let searching;
+let searchingDataset;
 let toastTimer;
 // A suggestion the link points to. Suggestions load after the trace does.
 let linkedSuggestion;
@@ -46,9 +46,8 @@ const notes = createNotes({
     else if (note.atMs != null) review.seek(note.atMs);
   },
   onChange: (list, draft, proposals) => conversation.show(list, draft.highlight, draft.id ?? draft.resolvedProposalId, proposals),
-  onSaved({ reviewed, notes: { length: noteCount } }) {
-    traceList.update(selected, { reviewed, noteCount });
-    showProgress();
+  onSaved(record) {
+    updateReview(selected, record);
     syncQueue();
   },
   async onProposal(action, { id, traceId }) {
@@ -56,7 +55,7 @@ const notes = createNotes({
     const { items } = await updateQueue(traceList.dataset, { action, ids: [id] });
     if (action !== 'accept') return;
     const record = await requestAnnotations('/' + traceId);
-    traceList.update(traceId, { noteCount: record.notes.length });
+    updateReview(traceId, record);
     return { record, next: nextSuggestion(before, id, items) };
   },
   onNextProposal({ traceId, id }) {
@@ -75,7 +74,6 @@ async function updateQueue(dataset, body) {
     applyQueue(dataset, queue);
     return queue;
   } catch (error) {
-    // The suggestions changed since this page loaded them, so show the current ones.
     if (error.current) applyQueue(dataset, error.current);
     throw error;
   }
@@ -87,8 +85,8 @@ suggest.addEventListener('click', () => {
     get('suggest-status').textContent = suggest.title;
     return;
   }
-  searching = traceList.dataset;
-  updateQueue(searching, { action: 'scan', ultrafast: readFlag(settingKeys.ultrafast) })
+  searchingDataset = traceList.dataset;
+  updateQueue(searchingDataset, { action: 'scan', ultrafast: readFlag(settingKeys.ultrafast) })
     .then(({ message = '' }) => showStatus(message), error => showStatus(error.message));
 });
 
@@ -136,9 +134,18 @@ function showToast(message) {
 function showProgress() {
   get('previous').disabled = !traceList.neighbor(-1);
   get('next').disabled = !traceList.neighbor(1);
+  const trace = traceList.find(selected);
+  similar.hidden = !trace?.noteCount || trace.dataset === 'recordings';
   // Progress counts the whole dataset, so it agrees with the open trace even when filters hide it.
   const all = traces.filter(trace => trace.dataset === traceList.dataset);
   get('review-progress').textContent = all.filter(trace => trace.reviewed).length + ' of ' + all.length + ' reviewed';
+}
+
+function updateReview(id, { reviewed, notes: { length: noteCount } }) {
+  const trace = traceList.find(id);
+  if (!trace || (trace.reviewed === reviewed && trace.noteCount === noteCount)) return;
+  traceList.update(id, { reviewed, noteCount });
+  showProgress();
 }
 
 function restore() {
@@ -150,7 +157,6 @@ function restore() {
   return showTrace((!hidden && query.get('session')) || first?.id, { replace: true, note: query.get('note') });
 }
 
-// Show the dataset's suggestions and the state of Suggest notes, which works once for each new note.
 function applyQueue(dataset, { items, run, hasKey, notes: noteTotal, newNotes }) {
   if (dataset !== traceList.dataset) return;
   queueItems = items;
@@ -174,8 +180,8 @@ function applyQueue(dataset, { items, run, hasKey, notes: noteTotal, newNotes })
     : newNotes ? 'Find problems based on your annotations so far' : 'Write another note to search again.';
   get('suggest-status').textContent = run?.active ? `Checking ${run.scanned} of ${run.total}…` : run?.failed ? run.failed + ' failed.' : '';
   get('suggest-status').title = run?.failed ? run.error : '';
-  if (searching === dataset && !run?.active) {
-    searching = undefined;
+  if (searchingDataset === dataset && !run?.active) {
+    searchingDataset = undefined;
     if (run?.failed) showToast(run.error);
   }
   if (run?.active) syncQueue(2500);
@@ -189,6 +195,15 @@ function syncQueue(delay = 0) {
     requestAnnotations('/queue/' + dataset).then(queue => applyQueue(dataset, queue), error => showStatus(error.message));
   }, delay);
 }
+
+queueChanges.addEventListener('message', async event => {
+  if (event.data !== traceList.dataset) return;
+  syncQueue();
+  if (!loaded || notes.saving) return;
+  const id = selected;
+  const record = await requestAnnotations('/' + id).catch(() => null);
+  if (record && id === selected && notes.refresh(record)) updateReview(id, record);
+});
 
 async function showTrace(id, { replace = false, note } = {}) {
   if (notes.saving) {
@@ -240,6 +255,7 @@ async function showTrace(id, { replace = false, note } = {}) {
     if (kind === 'voice') review.load(call, details.toolSummaries);
     else conversation.load(details);
     notes.load({ ...trace, kind }, record, analysis);
+    updateReview(id, record);
     syncQueue();
     showStatus('');
     window.scrollTo(0, 0);
@@ -254,6 +270,27 @@ bindPlaybackKeys(review.player, () => !layout.hidden && !callView.hidden);
 get('previous').addEventListener('click', () => traceList.move(-1));
 get('next').addEventListener('click', () => traceList.move(1));
 get('notes-jump').addEventListener('click', () => get('notes-title').focus());
+similar.addEventListener('click', async () => {
+  if (!loaded || notes.saving) return;
+  const draft = get('note-input');
+  if (draft.value.trim()) {
+    notes.showStatus('Save or clear your draft before finding similar failures.', true);
+    draft.focus();
+    return;
+  }
+  const { id, dataset } = traceList.find(selected);
+  similar.disabled = true;
+  try {
+    const { message, items } = await changeQueue(dataset, { action: 'similar', ultrafast: readFlag(settingKeys.ultrafast) }, id);
+    if (selected !== id) return;
+    if (message && !items.length) notes.showStatus(message);
+    else location.assign('/analysis/queue?' + new URLSearchParams({ dataset, similar: id }));
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    similar.disabled = false;
+  }
+});
 window.addEventListener('popstate', () => void restore());
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 

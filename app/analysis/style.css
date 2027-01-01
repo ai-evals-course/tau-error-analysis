@@ -145,7 +145,8 @@ mark[data-notes="draft"] { cursor: text; }
   border-radius: var(--panel-radius);
 }
 
-#notes-title { margin-block-end: 10px; }
+.notes-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; margin-block-end: 10px; }
+.notes-heading h2 { margin: 0; }
 #note-form fieldset { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
 .analysis textarea {
   display: block;
@@ -315,6 +316,20 @@ mark[data-notes="draft"] { cursor: text; }
 .codes #treemap .tile:focus-visible { outline-offset: -4px; }
 .tile-count { font-size: 1.15rem; font-weight: 650; line-height: 1.2; }
 .tile-name { font-size: .84rem; font-weight: 500; line-height: 1.25; overflow-wrap: break-word; hyphens: auto; max-width: 100%; }
+#treemap-tooltip {
+  position: fixed;
+  z-index: 4;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 16px));
+  padding: 5px 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
 
 .codes-panel { min-width: 0; }
 #code-list { max-block-size: clamp(200px, calc(52vh - 60px), 400px); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
@@ -370,7 +385,6 @@ a.note-link:hover .note-text { text-decoration: underline; }
   .codes-actions, .queue-toolbar-actions { margin-inline-start: 0; }
 }
 
-/* Filters. The chart of turns opens over the checkboxes while you use its slider. */
 #trace-filters { flex-shrink: 0; margin-block-end: 6px; padding: 2px 7px 8px; border-block-end: 1px solid var(--line); font-size: .86rem; }
 #trace-filters label { display: flex; align-items: center; gap: 7px; min-height: 25px; cursor: pointer; }
 #suggest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; }
@@ -457,9 +471,16 @@ a.note-link:hover .note-text { text-decoration: underline; }
 .setting-row span { display: grid; gap: 2px; }
 :is(.setting-row, .prompt-form) strong { font-size: .95rem; font-weight: 600; }
 :is(.setting-row, .prompt-form) small { color: var(--muted); font-size: .86rem; line-height: 1.45; }
+.match-cutoff { width: min(100%, 23rem); font-size: .88rem; }
+.match-cutoff > div { display: flex; justify-content: space-between; gap: 8px; }
+.match-cutoff input { display: block; width: 100%; margin: 3px 0 0; accent-color: var(--accent); }
+.match-cutoff output { font-variant-numeric: tabular-nums; }
+.cutoff-scale { color: var(--muted); font-size: .78rem; }
 
 .queue-page main { width: min(880px, calc(100% - 2 * var(--gutter))); padding-block-start: 20px; }
-#queue-group { max-inline-size: min(100%, 13rem); }
+.queue-source { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-block-end: 8px; font-size: .88rem; }
+#queue-all { color: var(--muted); }
+#queue-group { max-inline-size: min(100%, 22rem); }
 #queue-count, #queue-status { color: var(--muted); font-size: .88rem; }
 #queue-count { font-variant-numeric: tabular-nums; }
 #queue-status { margin: 0 0 8px; }
@@ -470,6 +491,9 @@ a.note-link:hover .note-text { text-decoration: underline; }
 #queue-list li[aria-current="true"] { background: var(--soft); box-shadow: inset 3px 0 var(--focus); }
 .queue-editor { grid-column: 1 / -1; }
 .queue-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+@media (max-width: 520px) {
+  #queue-list li { grid-template-columns: minmax(0, 1fr); }
+}
 .queue-editor .queue-actions { margin-block-start: 6px; }
 .queue-item-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .queue-item-group { padding: 0 6px; border-radius: 4px; background: var(--surface); color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }

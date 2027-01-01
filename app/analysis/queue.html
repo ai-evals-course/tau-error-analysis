@@ -13,6 +13,10 @@
   <!-- navbar -->
   <main>
     <h1 class="visually-hidden">Suggested notes</h1>
+    <div id="queue-source" class="queue-source" hidden>
+      <a id="queue-source-link" target="_blank" rel="noopener" title="Open the source trace in a new tab"></a>
+      <a id="queue-all">All suggestions</a>
+    </div>
     <div class="queue-toolbar">
       <select id="queue-dataset" aria-label="Dataset"></select>
       <select id="queue-group" aria-label="Filter by suggestion group" hidden></select>
@@ -20,6 +24,7 @@
       <div class="queue-toolbar-actions">
         <button id="queue-group-ai" type="button" disabled>Categorize with AI</button>
         <button id="queue-stop-group" type="button" hidden>Stop</button>
+        <button id="queue-retry" type="button" hidden>Retry search</button>
         <button id="queue-accept-group" type="button" hidden>Accept group</button>
         <button id="queue-undo" class="header-link" type="button" hidden>Undo</button>
         <button id="queue-clear" class="header-link" type="button" hidden>Clear all</button>

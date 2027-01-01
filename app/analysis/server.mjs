@@ -4,7 +4,7 @@ import { traceJson } from '../shared/redact.mjs';
 import { getKey } from '../shared/storage.mjs';
 import { isHighlight } from '../shared/text.mjs';
 import { captureId, datasets } from '../shared/trace.mjs';
-import { readAnalysis, serveCodes } from './codes.mjs';
+import { annotatedNotes, readAnalysis, serveCodes } from './codes.mjs';
 import { reconcileTraceProposals, servePrompt, serveQueue } from './queue.mjs';
 import { listReviews, loadReview, queueAnnotationOperation, writeStoredJson } from './store.mjs';
 
@@ -47,12 +47,14 @@ function save(traceId, { revision, reviewed, notes }) {
 async function exportNotes(response) {
   const [reviews, traces, key] = await Promise.all([listReviews(), listTraces(), getKey()]);
   const analyses = await Promise.all(datasets.map(({ id }) => readAnalysis(id, { reviews, traces })));
-  const rows = analyses.flatMap(({ state, reviews }) => {
+  const rows = analyses.flatMap(analysis => {
+    const { state, reviews } = analysis;
     const names = new Map(state.codes.map(code => [code.id, code.name]));
+    const placements = new Map(annotatedNotes(analysis).map(note => [note.traceId + '/' + note.id, note]));
     return reviews.filter(review => review.reviewed || review.notes.length).map(({ traceId, dataset, trace, reviewed, notes }) => ({
       traceId, dataset, trace: trace?.title ?? null, reviewed,
       notes: notes.map(note => {
-        const { code, by } = state.placements[traceId + '/' + note.id] ?? {};
+        const { code, by } = placements.get(traceId + '/' + note.id);
         return { ...note, code: names.get(code) ?? null, codedBy: by ?? null };
       }),
     }));
@@ -75,7 +77,8 @@ export async function serveAnnotations(request, response, path) {
   }
   if (request.method === 'GET' && path === '/api/annotations/export') return exportNotes(response);
   if (path.startsWith('/api/annotations/codes/')) return serveCodes(request, response, path.slice('/api/annotations/codes/'.length));
-  if (path === '/api/annotations/suggest-prompt') return servePrompt(request, response);
+  const prompt = /^\/api\/annotations\/(suggest|similar)-prompt$/.exec(path);
+  if (prompt) return servePrompt(request, response, prompt[1]);
   if (path.startsWith('/api/annotations/queue/')) return serveQueue(request, response, path.slice('/api/annotations/queue/'.length));
   const id = path.slice('/api/annotations/'.length);
   const trace = await findTrace(id);
@@ -91,7 +94,7 @@ export async function serveAnnotations(request, response, path) {
   }
   const { status: saved, ...result } = await save(id, body);
   if (saved === 200 && trace.dataset !== 'recordings') {
-    await reconcileTraceProposals(trace.dataset, id, result.notes, body.resolvedProposalId);
+    await reconcileTraceProposals(trace.dataset, id, body.resolvedProposalId);
   }
   json(response, saved, result);
 }

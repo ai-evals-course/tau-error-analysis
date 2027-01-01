@@ -112,9 +112,7 @@ let savedDefault;
 try {
   const stored = JSON.parse(readPreference(defaultKey));
   if (stored) savedDefault = validateDefault(stored);
-} catch {
-  // Fall back to the built-in settings if storage is unavailable or invalid.
-}
+} catch {}
 
 function validateDefault(settings) {
   const { backend } = settings;
@@ -728,9 +726,7 @@ async function refreshConfig() {
   try {
     const response = await fetch('/api/config', { cache: 'no-store' });
     if (response.ok) config = await response.json();
-  } catch {
-    // The server may be offline while Settings is open.
-  }
+  } catch {}
   if (check !== configCheck) return;
   if (config?.model) get('model').textContent = config.model;
   needsApiKey = config?.configured === false;
@@ -924,9 +920,7 @@ function parseChannelEvent(data) {
   try {
     const event = JSON.parse(data);
     if (typeof event?.type === 'string') return event;
-  } catch {
-    // Ignore malformed data-channel messages.
-  }
+  } catch {}
 }
 
 function createSilentInput(context) {

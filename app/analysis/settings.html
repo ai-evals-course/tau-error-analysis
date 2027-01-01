@@ -27,6 +27,26 @@
           <span class="prompt-status" role="status"></span>
         </div>
       </form>
+      <form id="similar-prompt" class="prompt-form">
+        <label for="similar-prompt-text">
+          <strong>Find Similar Failures Prompt</strong>
+          <small>Guide how the AI matches failures to the saved notes on the current trace.</small>
+        </label>
+        <textarea id="similar-prompt-text" rows="6" maxlength="8000"></textarea>
+        <div class="match-cutoff">
+          <div>
+            <label for="similar-cutoff">Match cutoff</label>
+            <output for="similar-cutoff" aria-hidden="true">65%</output>
+          </div>
+          <input id="similar-cutoff" type="range" min="0" max="100" value="65">
+          <div class="cutoff-scale" aria-hidden="true"><span>Broader</span><span>Stricter</span></div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" disabled>Save</button>
+          <button class="header-link" type="button" hidden>Reset to default</button>
+          <span class="prompt-status" role="status"></span>
+        </div>
+      </form>
       <form id="categorize-prompt" class="prompt-form">
         <label for="categorize-prompt-text">
           <strong>Categorize Notes Prompt</strong>

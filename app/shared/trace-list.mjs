@@ -1,7 +1,6 @@
 import { element, get, isTyping, plural } from './preferences.mjs';
 import { datasets } from './trace.mjs';
 
-// Shared trace sidebar. [ and ] move between traces.
 export function createTraceList({ names, narrowAt, urlFor, onSelect, onDataset, onDelete, filters, enabled = () => true }) {
   const sidebar = get('trace-sidebar');
   const toggle = get('sidebar-toggle');

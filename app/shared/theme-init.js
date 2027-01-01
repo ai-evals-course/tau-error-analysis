@@ -5,6 +5,4 @@ try {
   if (localStorage.getItem('error-analysis-show-playground') === 'true') {
     document.documentElement.dataset.playground = 'true';
   }
-} catch {
-  // Keep the defaults if storage is unavailable.
-}
+} catch {}

@@ -10,7 +10,13 @@ export async function requestAnnotations(path, { body, ...options } = {}) {
   throw Object.assign(new Error(result.error || 'Could not read the notes.'), { current: result.current });
 }
 
-export const changeQueue = (dataset, body) => requestAnnotations('/queue/' + dataset, { method: 'POST', body });
+export const queuePath = (dataset, source) => '/queue/' + dataset + (source ? '?' + new URLSearchParams({ similar: source }) : '');
+export const queueChanges = new BroadcastChannel('suggested-notes');
+export async function changeQueue(dataset, body, source) {
+  const queue = await requestAnnotations(queuePath(dataset, source), { method: 'POST', body });
+  if (!queue.message) queueChanges.postMessage(dataset);
+  return queue;
+}
 
 export function nextSuggestion(items, acceptedId, remaining) {
   const pending = new Set(remaining.map(item => item.id));
@@ -239,6 +245,7 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, o
           ...(clearDraft && draft.resolvedProposalId && { resolvedProposalId: draft.resolvedProposalId }),
         },
       });
+      if (trace.dataset !== 'recordings') queueChanges.postMessage(trace.dataset);
       if (clearDraft) {
         if (draft.resolvedProposalId) proposals = proposals.filter(item => item.id !== draft.resolvedProposalId);
         setDraft();
@@ -341,6 +348,14 @@ export function createNotes({ playhead, onJump, onChange, onSaved, onProposal, o
       setDraft(drafts.get(trace.id));
       if (!record.notes.some(note => note.id === draft.id)) draft.id = undefined;
       render();
+    },
+    refresh(nextRecord) {
+      if (!record || saving || nextRecord.revision <= record.revision) return false;
+      record = nextRecord;
+      if (!record.notes.some(note => note.id === draft.id)) draft.id = undefined;
+      if (!proposals.some(item => item.id === draft.resolvedProposalId)) draft.resolvedProposalId = undefined;
+      render();
+      return true;
     },
     setProposals(nextProposals) {
       // A redraw moves keyboard focus, so skip it when nothing changed.
