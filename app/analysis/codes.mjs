@@ -141,10 +141,16 @@ function change(state, input, notes, key) {
   if (input.action === 'merge') {
     const into = state.codes.find(other => other.id === input.into);
     if (!into || into === code) return wrong('Choose another category to merge into.');
+    const name = input.name === undefined ? into.name : readName();
+    if (!name) return wrong(badName);
+    const existing = find(state.codes, name);
+    if (existing && existing !== code && existing !== into) return wrong('There’s already a category with that name. Choose it as the merge target or use another name.');
+    const renamed = name !== into.name && applyInstructionRule(state, { use: name, replace: { from: into.name, to: name } });
     for (const [, placement] of placed) placement.code = into.id;
-    into.by = 'you';
+    Object.assign(into, { name, by: 'you' });
     state.codes = state.codes.filter(other => other !== code);
-    return { added: applyInstructionRule(state, { use: into.name, replace: { from: code.name, to: into.name } }) };
+    const merged = applyInstructionRule(state, { use: name, replace: { from: code.name, to: name } });
+    return { added: [renamed, merged].filter(Boolean).join(' ') || undefined };
   }
   if (input.action === 'delete') {
     for (const [id] of placed) delete state.placements[id];

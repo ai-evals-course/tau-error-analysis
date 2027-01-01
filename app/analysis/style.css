@@ -335,19 +335,28 @@ mark[data-notes="draft"] { cursor: text; }
 #code-list { max-block-size: clamp(200px, calc(52vh - 60px), 400px); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .code-columns, .code-row { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: 6px; width: 100%; align-items: baseline; }
 .code-columns, #treemap-caption { padding: 0 10px 4px; color: var(--muted); font-size: .78rem; }
+.code-columns { padding-inline-end: calc(10px + 2rem); }
 #treemap-caption { padding-inline: 0; }
 .code-columns #sort-codes { display: inline-flex; justify-self: end; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
 .code-columns #sort-codes:hover { color: var(--ink); }
 .code-count { text-align: end; font-variant-numeric: tabular-nums; }
-.codes .code-row { border: 0; background: transparent; font-weight: 500; text-align: start; }
+.code-entry { display: grid; grid-template-columns: minmax(0, 1fr) 2rem; align-items: center; border-radius: 6px; }
+.code-entry:hover { background: var(--soft); }
+[data-selected] > :is(.code-entry, .code-name-edit) { background: var(--control-hover); }
+.codes .code-row { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 10px; border: 0; background: transparent; font-weight: 500; text-align: start; }
 .codes .code-row:focus-visible { outline-offset: -2px; }
-.codes .code-row:hover { background: var(--soft); }
-.codes .code-row[aria-pressed="true"] { background: var(--control-hover); }
 .code-name { overflow-wrap: anywhere; }
 .code-count { color: var(--muted); font-weight: 400; }
+.codes .code-pencil { display: grid; place-items: center; min-height: 2rem; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.codes .code-pencil:hover:not(:disabled) { background: var(--soft); color: var(--ink); }
+.codes .code-pencil:focus-visible { outline-offset: -2px; }
+.code-name-edit { display: flex; gap: 5px; padding: 3px 5px 3px 10px; border-radius: 6px; }
+.code-name-edit button { white-space: nowrap; }
+.code-rename { display: grid; gap: 3px; }
+#code-rename-hint { color: var(--muted); font-size: .75rem; }
 .code-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 6px 10px 10px; }
 .code-tools form, #new-code, .note-place form { display: flex; gap: 5px; }
-.code-tools form > :first-child, #new-code input, .note-place input { flex: 1; min-width: 0; }
+.merge-code select, .code-name-edit input, #new-code input, .note-place input { flex: 1; min-width: 0; }
 .codes .delete-code { justify-self: start; padding-inline: 0; border: 0; background: transparent; color: var(--error); }
 #new-code { padding: 8px 10px 0; }
 

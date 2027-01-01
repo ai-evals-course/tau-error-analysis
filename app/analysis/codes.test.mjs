@@ -125,14 +125,19 @@ test('the second run keeps what you did and redoes the rest', async t => {
   view = await lab.change('rename', { code: 'Gamma', name: 'Renamed' });
   assert.equal(view.added, 'Use "Renamed" instead of "Gamma".');
   assert.equal(placed(view)['c {Gamma}'], 'Renamed by ai', 'A rename doesn’t change who placed a note');
-  view = await lab.change('merge', { code: 'Delta', into: 'Epsilon' });
-  assert.equal(view.added, 'Use "Epsilon" instead of "Delta".');
-  assert.equal(placed(view)['d {Delta}'], 'Epsilon by ai');
+  const destination = lab.id(view, 'Epsilon');
+  const collision = await lab.send({ revision: view.revision, action: 'merge', code: lab.id(view, 'Delta'), into: destination, name: 'beta' });
+  assert.equal(collision.status, 400, 'A merge cannot take the name of a third category');
+  view = await lab.change('merge', { code: 'Delta', into: 'Epsilon', name: 'Combined' });
+  assert.equal(lab.id(view, 'Combined'), destination);
+  assert.deepEqual([placed(view)['d {Delta}'], placed(view)['e {Epsilon}']], ['Combined by ai', 'Combined by ai']);
   view = await lab.change('delete', { code: 'Zeta' });
   assert.equal(view.added, 'Don\'t use the category "Zeta".');
   assert.equal(placed(view)['f {Zeta}'], null, 'A deleted code’s notes are not coded');
-  assert.deepEqual(view.instructions.split('\n').slice(-3),
-    ['Use "Renamed" instead of "Gamma".', 'Use "Epsilon" instead of "Delta".', 'Don\'t use the category "Zeta".']);
+  assert.deepEqual(view.instructions.split('\n').slice(-4), [
+    'Use "Renamed" instead of "Gamma".', 'Use "Combined" instead of "Epsilon".',
+    'Use "Combined" instead of "Delta".', 'Don\'t use the category "Zeta".',
+  ]);
   assert.equal(view.edited, true);
 
   // "Categorize notes with AI" only touches notes without a category.
@@ -146,8 +151,8 @@ test('the second run keeps what you did and redoes the rest', async t => {
   view = await lab.infer(true);
   const input = (await lab.inputs()).at(-2);
   assert.deepEqual(input.notes.map(note => note.text), ['b {Beta}', 'c {Gamma}', 'd {Delta}', 'e {Epsilon}', 'f {Zeta}', 'g {Eta}']);
-  assert.deepEqual(input.codes.sort(), ['Beta', 'Epsilon', 'Made by hand', 'Renamed']);
-  assert.deepEqual(names(view), ['Beta', 'Epsilon', 'Eta', 'Made by hand', 'Renamed', 'Zeta']);
+  assert.deepEqual(input.codes.sort(), ['Beta', 'Combined', 'Made by hand', 'Renamed']);
+  assert.deepEqual(names(view), ['Beta', 'Combined', 'Eta', 'Made by hand', 'Renamed', 'Zeta']);
   assert.equal(placed(view)['a {Alpha}'], 'Beta by you');
   assert.equal(placed(view)['c {Gamma}'], 'Renamed by ai', 'The AI got the line about the rename');
 

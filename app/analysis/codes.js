@@ -26,6 +26,24 @@ let selected = query.get('code') ?? 'all';
 let ascending = false;
 let busy = false;
 let run;
+let nameEdit;
+let blurSave;
+let pointerSettled;
+
+// A click moves focus on pointerdown. Keep its target in place until the click has run.
+window.addEventListener('pointerdown', event => {
+  const input = document.activeElement;
+  if (!input?.matches('.code-rename input') || input === event.target || event.target === picker) return;
+  const press = new AbortController();
+  pointerSettled = new Promise(resolve => {
+    const finish = () => {
+      press.abort();
+      pointerSettled = undefined;
+      setTimeout(resolve, 0);
+    };
+    for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, finish, { signal: press.signal });
+  });
+}, true);
 
 bindThemeToggle(get('theme-toggle'));
 picker.append(...shownDatasets().map(({ id, name }) => new Option(name, id, false, id === query.get('dataset'))));
@@ -54,11 +72,12 @@ function groups() {
 // Only the list scrolls, so the page stays put.
 function showChosen() {
   const box = list.getBoundingClientRect();
-  const row = list.querySelector('[aria-pressed="true"]').parentElement.getBoundingClientRect();
+  const row = list.querySelector('[data-selected]').getBoundingClientRect();
   list.scrollTop += Math.min(row.top - box.top, Math.max(0, row.bottom - box.bottom));
 }
 
 function select(id, show = false) {
+  nameEdit = undefined;
   selected = id === selected ? 'all' : id;
   remember();
   render();
@@ -127,8 +146,96 @@ function drawMap(codes) {
   }), mapLabel);
 }
 
+async function editCodeName(id, name, into) {
+  if (blurSave) await blurSave;
+  if (busy) return;
+  selected = id;
+  nameEdit = { id, name, into };
+  remember();
+  render();
+  const input = list.querySelector('.code-name-edit input');
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
+function renderAfterBlur() {
+  const { code, renameCode } = document.activeElement.dataset;
+  render();
+  const focus = code ? '[data-code="' + code + '"]' : renameCode && '[data-rename-code="' + renameCode + '"]';
+  if (focus) list.querySelector(focus)?.focus({ preventScroll: true });
+}
+
+function codeNameEditor(id, original) {
+  const draft = nameEdit;
+  const form = element('form', 'code-name-edit');
+  const input = element('input');
+  Object.assign(input, { value: draft.name, maxLength: 64, required: true, autocomplete: 'off' });
+  input.setAttribute('aria-label', draft.into ? 'Merged category name' : 'Category name');
+  const close = () => {
+    nameEdit = undefined;
+    render();
+    list.querySelector('[data-selected] .code-pencil').focus({ preventScroll: true });
+  };
+  input.disabled = busy;
+  form.append(input);
+  const save = draft.into ? element('button', '', 'Merge categories') : null;
+  const update = () => {
+    draft.name = input.value;
+    if (save) save.disabled = busy || !input.value.trim();
+  };
+  update();
+  input.addEventListener('input', update);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (busy || !draft.name.trim()) return;
+    if (draft.into) void change({ action: 'merge', code: id, name: draft.name, into: draft.into }, draft.into);
+    else if (draft.name.trim() === original) close();
+    else void change({ action: 'rename', code: id, name: draft.name });
+  });
+  form.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    close();
+  });
+  if (save) {
+    const cancel = element('button', '', 'Cancel');
+    cancel.type = 'button';
+    cancel.disabled = busy;
+    cancel.addEventListener('click', close);
+    form.append(save, cancel);
+  } else {
+    form.classList.add('code-rename');
+    const hint = element('span', '', 'Enter to save · Esc to discard');
+    hint.id = 'code-rename-hint';
+    input.setAttribute('aria-describedby', hint.id);
+    form.append(hint);
+    input.addEventListener('blur', async () => {
+      if (busy || !input.isConnected || nameEdit !== draft) return;
+      const afterPress = pointerSettled;
+      const name = draft.name.trim();
+      if (!name || name === original) {
+        await afterPress;
+        if (nameEdit === draft && document.activeElement !== input) {
+          nameEdit = undefined;
+          renderAfterBlur();
+        }
+        return;
+      }
+      blurSave = change({ action: 'rename', code: id, name }, id, { afterPress })
+        .finally(() => { blurSave = undefined; });
+    });
+  }
+  return form;
+}
+
 function codeRow({ id, name, notes, conversations }, others) {
   const row = element('li');
+  row.toggleAttribute('data-selected', id === selected);
+  if (id === selected && nameEdit?.id === id) {
+    row.append(codeNameEditor(id, name));
+    return row;
+  }
+  const entry = element('div', 'code-entry');
   const button = element('button', 'code-row');
   button.type = 'button';
   button.dataset.code = id;
@@ -139,7 +246,19 @@ function codeRow({ id, name, notes, conversations }, others) {
     select(id);
     list.querySelector('[data-code="' + id + '"]').focus({ preventScroll: true });
   });
-  row.append(button);
+  entry.append(button);
+  if (others) {
+    const pencil = element('button', 'code-pencil');
+    pencil.type = 'button';
+    pencil.disabled = busy;
+    pencil.dataset.renameCode = id;
+    pencil.title = 'Rename category';
+    pencil.setAttribute('aria-label', 'Rename ' + name);
+    pencil.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4.5-1 12-12-3.5-3.5-12 12L4 20Z"/></svg>';
+    pencil.addEventListener('click', () => void editCodeName(id, name));
+    entry.append(pencil);
+  }
+  row.append(entry);
   if (others && id === selected) row.append(codeTools(id, name, notes, others));
   return row;
 }
@@ -154,7 +273,7 @@ function renderCodeList(none, codes) {
   if (selected !== 'all') showChosen();
 }
 
-// The second press confirms, so there's no pop-up. Leaving the button starts over, and so does the function it returns.
+// The second press confirms. Leaving the button starts over.
 function pressTwice(button, question, act) {
   const label = button.textContent;
   button.type = 'button';
@@ -162,39 +281,24 @@ function pressTwice(button, question, act) {
     if (question && button.textContent === label) button.textContent = question;
     else act();
   });
-  const startOver = () => { button.textContent = label; };
-  button.addEventListener('blur', startOver);
-  return startOver;
+  button.addEventListener('blur', () => { button.textContent = label; });
 }
 
 function codeTools(id, name, notes, others) {
   const tools = element('div', 'code-tools');
-  const rename = element('form');
-  const input = element('input');
-  Object.assign(input, { value: name, maxLength: 64, required: true, autocomplete: 'off' });
-  input.setAttribute('aria-label', 'New name');
-  const save = element('button', '', 'Rename');
-  save.disabled = true;
-  input.addEventListener('input', () => { save.disabled = !input.value.trim() || input.value.trim() === name; });
-  rename.append(input, save);
-  rename.addEventListener('submit', event => {
-    event.preventDefault();
-    if (!save.disabled) void change({ action: 'rename', code: id, name: input.value });
-  });
-  tools.append(rename);
-
   if (others.length) {
-    const merge = element('form');
+    const merge = element('form', 'merge-code');
     const into = element('select');
     into.setAttribute('aria-label', 'Merge ' + name + ' into');
     into.append(new Option('Merge into…', ''), ...others.map(code => new Option(code.name, code.id)));
     const button = element('button', '', 'Merge');
     button.disabled = true;
-    const startOver = pressTwice(button, notes.length && 'Merge ' + plural(notes.length, 'note') + '?',
-      () => void change({ action: 'merge', code: id, into: into.value }, into.value));
     into.addEventListener('change', () => {
       button.disabled = !into.value;
-      startOver();
+    });
+    merge.addEventListener('submit', event => {
+      event.preventDefault();
+      if (into.value) void editCodeName(id, into.selectedOptions[0].text, into.value);
     });
     merge.append(into, button);
     tools.append(merge);
@@ -257,6 +361,7 @@ function render() {
   const { all, none, codes } = groups();
   const current = [all, none, ...codes].find(({ id }) => id === selected) ?? all;
   selected = current.id;
+  if (nameEdit?.id !== selected) nameEdit = undefined;
   moved.textContent = '';
   get('codes-layout').hidden = false;
   get('read-traces').href = '/analysis/?' + new URLSearchParams({ dataset: picker.value });
@@ -288,9 +393,9 @@ function render() {
   }
 }
 
-async function request(body, signal) {
+async function request(body, signal, keepalive = false) {
   const response = await fetch('/api/annotations/codes/' + picker.value, body && {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, revision: data.revision }), signal,
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, revision: data.revision }), signal, keepalive,
   });
   let failure = { status: response.status, message: 'The run ended without an answer.' };
   if (response.ok && response.headers.get('Content-Type').startsWith('application/x-ndjson')) {
@@ -307,33 +412,45 @@ async function request(body, signal) {
   throw Object.assign(new Error(failure.message), { status: failure.status });
 }
 
-async function change(body, next = selected) {
+async function change(body, next = selected, onBlur) {
+  if (!onBlur && blurSave) await blurSave;
   if (busy) return;
+  const dataset = picker.value;
+  const draft = nameEdit;
   busy = true;
   if (body.action === 'infer') run = new AbortController();
-  showStatus(run ? 'Starting…' : '');
-  render();
+  if (!onBlur) {
+    showStatus(run ? 'Starting…' : '');
+    render();
+  }
   let message = '';
   let failed = false;
   try {
-    data = await request(body, run?.signal);
-    selected = next;
+    data = await request(body, run?.signal, Boolean(onBlur));
+    if (!onBlur) selected = next;
+    if (nameEdit === draft) nameEdit = undefined;
     if (data.added) message = 'Added to the Categorize notes prompt in Settings: ' + data.added;
     else if (body.action === 'infer') message = 'Done. You can undo this run until you change a category or move a note.';
   } catch (error) {
     failed = !run?.signal.aborted;
     message = failed ? error.message : 'Stopped. Nothing changed.';
-    if (!failed || [404, 409].includes(error.status)) data = await request().catch(() => data);
+    if (dataset === picker.value && (!failed || [404, 409].includes(error.status))) data = await request().catch(() => data);
   } finally {
+    if (onBlur) await onBlur.afterPress;
     busy = false;
     run = undefined;
-    remember();
-    render();
-    showStatus(message, failed);
-    const placed = body.action === 'place' && !failed && data.notes.find(note => note.id === body.note);
-    if (placed) moved.textContent = 'Moved to ' + (data.codes.find(({ id }) => id === placed.code)?.name ?? 'Uncategorized') + '.';
-    if (document.activeElement === document.body) {
-      (notesList.querySelector('[data-note="' + body.note + '"]') ?? list.querySelector('[aria-pressed="true"]') ?? sortCodes).focus({ preventScroll: true });
+    if (dataset === picker.value) {
+      remember();
+      if (onBlur && !failed) renderAfterBlur();
+      else {
+        render();
+        if (document.activeElement === document.body) {
+          (notesList.querySelector('[data-note="' + body.note + '"]') ?? list.querySelector('.code-name-edit input, [aria-pressed="true"]') ?? sortCodes).focus({ preventScroll: true });
+        }
+      }
+      showStatus(message, failed);
+      const placed = body.action === 'place' && !failed && data.notes.find(note => note.id === body.note);
+      if (placed) moved.textContent = 'Moved to ' + (data.codes.find(({ id }) => id === placed.code)?.name ?? 'Uncategorized') + '.';
     }
   }
 }
@@ -349,7 +466,8 @@ async function load() {
   }
 }
 
-picker.addEventListener('change', () => {
+picker.addEventListener('change', async () => {
+  if (blurSave) await blurSave;
   selected = 'all';
   void load();
 });
